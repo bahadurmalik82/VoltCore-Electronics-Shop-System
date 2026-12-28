@@ -53,7 +53,7 @@ export default function LandingPage({ shopInfo, onEnter }) {
   const enter = () => {
     if (opening) return;
     setOpening(true);
-    setTimeout(onEnter, 1150); // shutter rolls up, then lock screen
+    setTimeout(onEnter, 750); // landing page scrolls up, then lock screen
   };
 
   const phones = shopInfo?.shopPhones?.length ? shopInfo.shopPhones : [shopInfo?.shopPhone].filter(Boolean);
@@ -77,13 +77,6 @@ export default function LandingPage({ shopInfo, onEnter }) {
       {SMALL_FLOATERS.map((f, i) => (
         <Floater key={`s${i}`} {...f} style={{ top: f.top, left: f.left, right: f.right }} />
       ))}
-
-      {/* Shutter slats that roll up on Enter */}
-      <div className="landing-shutter" aria-hidden="true">
-        {Array.from({ length: 14 }).map((_, i) => (
-          <div key={i} className="landing-slat" style={{ transitionDelay: `${i * 28}ms` }} />
-        ))}
-      </div>
 
       {/* Center glass panel */}
       <main className="landing-panel">
