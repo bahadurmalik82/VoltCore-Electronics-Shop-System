@@ -1,0 +1,307 @@
+const { getDb, runTransaction, toPlain, toPlainAll } = require('./database');
+const { logActivity } = require('./activity');
+const fs = require('node:fs');
+const path = require('node:path');
+const { parseCsvText, parseXlsxFile } = require('./customers');
+
+async function parseImportFile(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  let raw;
+  if (ext === '.csv') raw = parseCsvText(fs.readFileSync(filePath, 'utf8'));
+  else if (ext === '.xlsx') raw = await parseXlsxFile(filePath);
+  else throw new Error('Please select a .csv or .xlsx Excel file.');
+  const headers = (raw[0] || []).map((h) => String(h ?? '').trim());
+  const rows = raw.slice(1).filter((r) => r && r.some((c) => String(c ?? '').trim() !== ''))
+    .map((r) => Object.fromEntries(headers.map((h, i) => [h, r[i] ?? ''])));
+  return { fileName: path.basename(filePath), rows };
+}
+
+function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+function today() { return new Date().toISOString().slice(0, 10); }
+
+/* ---------- 1. Stock value + dead stock ---------- */
+function getStockHealth(days = 60) {
+  const db = getDb();
+  const d = Math.max(1, Number(days) || 60);
+  const totals = toPlain(db.prepare(`
+    SELECT COUNT(*) AS total_items,
+      COALESCE(SUM(stock_quantity),0) AS total_qty,
+      COALESCE(SUM(stock_quantity * purchase_rate),0) AS stock_value,
+      COALESCE(SUM(stock_quantity * retail_rate),0) AS retail_value
+    FROM items WHERE is_active=1`).get());
+  const deadStock = toPlainAll(db.prepare(`
+    SELECT i.id, i.item_code, i.name, i.company, i.size, i.quality, c.name AS category,
+      i.stock_quantity, i.purchase_rate, (i.stock_quantity*i.purchase_rate) AS stuck_value,
+      i.is_old_model,
+      (SELECT MAX(date(b.created_at)) FROM bill_items bi JOIN bills b ON b.id=bi.bill_id
+        WHERE bi.item_id=i.id AND b.status='ACTIVE') AS last_sold
+    FROM items i JOIN categories c ON c.id=i.category_id
+    WHERE i.is_active=1 AND i.stock_quantity>0
+      AND NOT EXISTS (SELECT 1 FROM bill_items bi JOIN bills b ON b.id=bi.bill_id
+        WHERE bi.item_id=i.id AND b.status='ACTIVE' AND date(b.created_at) >= date('now','localtime', ?))
+    ORDER BY stuck_value DESC`).all(`-${d} days`));
+  const oldModels = toPlainAll(db.prepare(`
+    SELECT i.id, i.item_code, i.name, i.company, i.size, i.quality, i.stock_quantity,
+      i.wholesale_rate, i.retail_rate
+    FROM items i WHERE i.is_active=1 AND i.is_old_model=1 AND i.stock_quantity>0
+    ORDER BY i.name`).all());
+  return {
+    days: d, totals,
+    deadStock, deadValue: round2(deadStock.reduce((s, x) => s + Number(x.stuck_value || 0), 0)),
+    oldModels,
+  };
+}
+
+/* ---------- 2. Supplier ledger ---------- */
+function getSupplierLedger(supplierId) {
+  const db = getDb();
+  const supplier = toPlain(db.prepare('SELECT * FROM suppliers WHERE id=? AND is_active=1').get(supplierId));
+  if (!supplier) throw new Error('Supplier not found.');
+  const entries = toPlainAll(db.prepare(
+    'SELECT * FROM supplier_entries WHERE supplier_id=? ORDER BY entry_date ASC, id ASC').all(supplierId));
+  let balance = Number(supplier.opening_balance) || 0;
+  const rows = entries.map((e) => {
+    balance = round2(balance + (e.entry_type === 'PURCHASE' ? Number(e.amount) : -Number(e.amount)));
+    return { ...e, balance_after: balance };
+  });
+  return { supplier, entries: rows.reverse(), balance };
+}
+
+function addSupplierEntry({ supplierId, entryType, amount, entryDate, note = '', paymentMethod = 'CASH' }, role) {
+  const type = String(entryType || '').toUpperCase();
+  if (type !== 'PURCHASE' && type !== 'PAYMENT') throw new Error('Entry type must be Purchase or Payment.');
+  const amt = round2(amount);
+  if (!(amt > 0)) throw new Error('Amount must be greater than 0.');
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(entryDate || '')) ? entryDate : today();
+  return runTransaction((db) => {
+    const supplier = toPlain(db.prepare('SELECT * FROM suppliers WHERE id=? AND is_active=1').get(supplierId));
+    if (!supplier) throw new Error('Supplier not found.');
+    db.prepare(`INSERT INTO supplier_entries (supplier_id, entry_type, amount, payment_method, entry_date, note, created_by_role)
+      VALUES (?,?,?,?,?,?,?)`).run(supplierId, type, amt, paymentMethod === 'BANK' ? 'BANK' : 'CASH', date, String(note || '').trim(), role);
+    const delta = type === 'PURCHASE' ? amt : -amt;
+    db.prepare(`UPDATE suppliers SET current_balance=ROUND(current_balance+?,2), updated_at=datetime('now','localtime') WHERE id=?`).run(delta, supplierId);
+    const after = toPlain(db.prepare('SELECT current_balance FROM suppliers WHERE id=?').get(supplierId));
+    logActivity(type === 'PURCHASE' ? 'SUPPLIER_PURCHASE' : 'SUPPLIER_PAYMENT',
+      `${type === 'PURCHASE' ? 'Goods taken from' : 'Payment given to'} ${supplier.name}: Rs. ${amt.toLocaleString('en-US')}. Payable balance: Rs. ${Number(after.current_balance).toLocaleString('en-US')}.`, role);
+    return { supplierId, balance: after.current_balance };
+  });
+}
+
+function setSupplierOpeningBalance({ supplierId, openingBalance }, role) {
+  const opening = round2(openingBalance);
+  return runTransaction((db) => {
+    const supplier = toPlain(db.prepare('SELECT * FROM suppliers WHERE id=? AND is_active=1').get(supplierId));
+    if (!supplier) throw new Error('Supplier not found.');
+    const diff = round2(opening - (Number(supplier.opening_balance) || 0));
+    db.prepare(`UPDATE suppliers SET opening_balance=?, current_balance=ROUND(current_balance+?,2),
+      updated_at=datetime('now','localtime') WHERE id=?`).run(opening, diff, supplierId);
+    logActivity('SUPPLIER_OPENING', `Opening balance of ${supplier.name} set to Rs. ${opening.toLocaleString('en-US')}.`, role);
+    return getSupplierLedger(supplierId);
+  });
+}
+
+/* ---------- 3. Daily cash closing ---------- */
+function getDailyClosing(dateStr) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? dateStr : today();
+  const db = getDb();
+  const bills = toPlain(db.prepare(`
+    SELECT COUNT(*) AS total_bills,
+      COALESCE(SUM(grand_total),0) AS total_sales,
+      COALESCE(SUM(CASE WHEN payment_type='CASH' THEN grand_total ELSE 0 END),0) AS cash_sales,
+      COALESCE(SUM(CASE WHEN payment_type='UDHAAR' THEN grand_total ELSE 0 END),0) AS credit_sales,
+      COALESCE(SUM(amount_received),0) AS received_on_bills,
+      COALESCE(SUM(discount),0) AS discount
+    FROM bills WHERE status='ACTIVE' AND date(created_at)=?`).get(date));
+  const payments = toPlain(db.prepare(`
+    SELECT COALESCE(SUM(amount),0) AS total,
+      COALESCE(SUM(CASE WHEN payment_method='CASH' THEN amount ELSE 0 END),0) AS cash,
+      COALESCE(SUM(CASE WHEN payment_method='BANK' THEN amount ELSE 0 END),0) AS bank
+    FROM payments WHERE payment_date=?`).get(date));
+  const returns = toPlain(db.prepare(`
+    SELECT COUNT(*) AS count, COALESCE(SUM(refund_amount),0) AS total,
+      COALESCE(SUM(CASE WHEN refund_method='CASH' THEN refund_amount ELSE 0 END),0) AS cash
+    FROM returns WHERE date(created_at)=?`).get(date));
+  const supplierPayments = toPlain(db.prepare(`
+    SELECT COALESCE(SUM(amount),0) AS total,
+      COALESCE(SUM(CASE WHEN payment_method='CASH' THEN amount ELSE 0 END),0) AS cash
+    FROM supplier_entries WHERE entry_type='PAYMENT' AND entry_date=?`).get(date));
+  const expectedCash = round2(Number(bills.received_on_bills) + Number(payments.cash)
+    - Number(returns.cash) - Number(supplierPayments.cash));
+  return { date, bills, payments, returns, supplierPayments, expectedCash };
+}
+
+/* ---------- 4. Return / exchange ---------- */
+function processReturn({ billId, lines, refundMethod = 'CASH', note = '' }, role) {
+  if (!Array.isArray(lines) || !lines.length) throw new Error('Select at least one item to return.');
+  const method = ['CASH', 'KHATA'].includes(String(refundMethod).toUpperCase()) ? String(refundMethod).toUpperCase() : 'CASH';
+  return runTransaction((db) => {
+    const bill = toPlain(db.prepare('SELECT * FROM bills WHERE id=?').get(billId));
+    if (!bill) throw new Error('Bill not found.');
+    if (bill.status !== 'ACTIVE') throw new Error('A cancelled bill cannot be returned.');
+    if (method === 'KHATA' && !bill.customer_id) throw new Error('This bill has no customer. Choose Cash refund.');
+    let totalRefund = 0;
+    const done = [];
+    for (const line of lines) {
+      const qty = Number(line.quantity) || 0;
+      if (!(qty > 0)) continue;
+      const bi = toPlain(db.prepare('SELECT * FROM bill_items WHERE id=? AND bill_id=?').get(line.billItemId, billId));
+      if (!bi) throw new Error('One selected item is not on this bill.');
+      const already = toPlain(db.prepare(
+        'SELECT COALESCE(SUM(quantity),0) AS q FROM return_items WHERE bill_item_id=?').get(bi.id));
+      const remaining = round2(Number(bi.quantity) - Number(already.q));
+      if (qty > remaining) throw new Error(`Only ${remaining} of "${bi.item_name_snapshot}" can still be returned.`);
+      const refund = round2(qty * Number(bi.rate_applied));
+      totalRefund = round2(totalRefund + refund);
+      done.push({ bi, qty, refund });
+    }
+    if (!done.length) throw new Error('Enter return quantity for at least one item.');
+    const info = db.prepare(`INSERT INTO returns (bill_id, refund_amount, refund_method, note, created_by_role)
+      VALUES (?,?,?,?,?)`).run(billId, totalRefund, method, String(note || '').trim(), role);
+    const returnId = Number(info.lastInsertRowid);
+    for (const { bi, qty, refund } of done) {
+      db.prepare('INSERT INTO return_items (return_id, bill_item_id, item_id, quantity, rate, amount) VALUES (?,?,?,?,?,?)')
+        .run(returnId, bi.id, bi.item_id, qty, bi.rate_applied, refund);
+      db.prepare(`UPDATE items SET stock_quantity=ROUND(stock_quantity+?,3), updated_at=datetime('now','localtime') WHERE id=?`)
+        .run(qty, bi.item_id);
+      db.prepare(`INSERT INTO stock_batches (item_id, quantity_remaining, purchase_rate, wholesale_rate, retail_rate, supplier_name, source)
+        VALUES (?,?,?,?,?,'N/A','Customer return')`)
+        .run(bi.item_id, qty, bi.purchase_rate_snapshot, bi.rate_applied, bi.rate_applied);
+    }
+    if (method === 'KHATA') {
+      db.prepare(`UPDATE customers SET current_balance=ROUND(current_balance-?,2), updated_at=datetime('now','localtime') WHERE id=?`)
+        .run(totalRefund, bill.customer_id);
+    }
+    logActivity('RETURN', `Return on bill ${bill.bill_number}: ${done.length} item(s), Rs. ${totalRefund.toLocaleString('en-US')} ${method === 'KHATA' ? 'adjusted in customer ledger' : 'cash refund'}.`, role);
+    return { returnId, totalRefund, refundMethod: method, billNumber: bill.bill_number };
+  });
+}
+
+function getBillReturns(billId) {
+  const db = getDb();
+  return toPlainAll(db.prepare(`
+    SELECT ri.bill_item_id, SUM(ri.quantity) AS returned_qty
+    FROM return_items ri JOIN returns r ON r.id=ri.return_id
+    WHERE r.bill_id=? GROUP BY ri.bill_item_id`).all(billId));
+}
+
+/* ---------- 6. Rate update file ---------- */
+async function parseRateFile(filePath) {
+  const parsed = await parseImportFile(filePath);
+  const rows = parsed.rows.map((r, i) => {
+    const get = (...keys) => {
+      for (const k of keys) {
+        const found = Object.keys(r).find((x) => x.toLowerCase().replace(/[^a-z]/g, '') === k);
+        if (found && String(r[found]).trim() !== '') return String(r[found]).trim();
+      }
+      return '';
+    };
+    return {
+      rowNumber: i + 2,
+      itemCode: get('itemcode', 'code'),
+      itemName: get('itemname', 'item', 'name'),
+      company: get('company', 'brand'),
+      size: get('size'), quality: get('quality'),
+      purchaseRate: Number(get('purchaserate', 'purchase')) || 0,
+      wholesaleRate: Number(get('wholesalerate', 'wholesale')) || 0,
+      retailRate: Number(get('retailrate', 'retail')) || 0,
+    };
+  }).filter((r) => r.itemCode || r.itemName);
+  return { fileName: parsed.fileName, rows };
+}
+
+function applyRateUpdate(rows, role) {
+  return runTransaction((db) => {
+    let updatedHigher = 0, queuedLower = 0, notFound = 0;
+    const missing = [];
+    for (const r of rows) {
+      let item = null;
+      if (r.itemCode) item = toPlain(db.prepare('SELECT * FROM items WHERE item_code=? AND is_active=1').get(r.itemCode));
+      if (!item && r.itemName) {
+        item = toPlain(db.prepare(`SELECT * FROM items WHERE is_active=1 AND LOWER(name)=LOWER(?)
+          AND (?='' OR LOWER(company)=LOWER(?)) AND (?='' OR LOWER(size)=LOWER(?)) AND (?='' OR LOWER(quality)=LOWER(?))
+          ORDER BY id LIMIT 1`).get(r.itemName, r.company, r.company, r.size, r.size, r.quality, r.quality));
+      }
+      if (!item) { notFound += 1; missing.push(r.itemCode || r.itemName); continue; }
+      const newW = r.wholesaleRate > 0 ? r.wholesaleRate : Number(item.wholesale_rate);
+      const newR = r.retailRate > 0 ? r.retailRate : Number(item.retail_rate);
+      const newP = r.purchaseRate > 0 ? r.purchaseRate : Number(item.purchase_rate);
+      const higher = newW > Number(item.wholesale_rate) || newR > Number(item.retail_rate);
+      db.prepare(`UPDATE items SET purchase_rate=?, wholesale_rate=?, retail_rate=?, updated_at=datetime('now','localtime') WHERE id=?`)
+        .run(newP, newW, newR, item.id);
+      if (higher) {
+        db.prepare(`UPDATE stock_batches SET wholesale_rate=?, retail_rate=? WHERE item_id=? AND quantity_remaining>0`)
+          .run(newW, newR, item.id);
+        updatedHigher += 1;
+      } else {
+        queuedLower += 1; // old batches keep old rate; new stock entries use new item rates
+      }
+    }
+    logActivity('RATE_UPDATE', `Rate update file applied: ${updatedHigher} item(s) moved to higher rates now, ${queuedLower} lower rate(s) will apply on new stock, ${notFound} not found.`, role);
+    return { updatedHigher, queuedLower, notFound, missing: missing.slice(0, 20) };
+  });
+}
+
+/* ---------- 7. Customer payments bulk entry ---------- */
+async function parsePaymentsFile(filePath) {
+  const parsed = await parseImportFile(filePath);
+  const db = getDb();
+  const rows = parsed.rows.map((r, i) => {
+    const get = (...keys) => {
+      for (const k of keys) {
+        const found = Object.keys(r).find((x) => x.toLowerCase().replace(/[^a-z]/g, '') === k);
+        if (found && String(r[found]).trim() !== '') return String(r[found]).trim();
+      }
+      return '';
+    };
+    const name = get('customername', 'customer', 'name');
+    const phone = get('phone', 'mobile', 'contact');
+    const amount = Number(get('amount', 'payment', 'paid')) || 0;
+    let customer = null;
+    if (phone) customer = toPlain(db.prepare('SELECT id,name,phone,current_balance FROM customers WHERE is_active=1 AND phone=?').get(phone));
+    if (!customer && name) customer = toPlain(db.prepare('SELECT id,name,phone,current_balance FROM customers WHERE is_active=1 AND LOWER(name)=LOWER(?)').get(name));
+    return {
+      rowNumber: i + 2, name, phone, amount,
+      method: get('method', 'paymentmethod').toUpperCase() === 'BANK' ? 'BANK' : 'CASH',
+      date: get('date', 'paymentdate'),
+      note: get('note'),
+      customerId: customer?.id || null,
+      matchedName: customer?.name || '',
+      valid: Boolean(customer && amount > 0),
+      problem: !customer ? 'Customer not found' : amount <= 0 ? 'Amount missing' : '',
+    };
+  }).filter((r) => r.name || r.phone);
+  return { fileName: parsed.fileName, rows };
+}
+
+function bulkImportPayments(rows, role) {
+  const { recordPayment } = require('./customers');
+  let done = 0, skipped = 0;
+  for (const r of rows) {
+    if (!r.valid || !r.customerId) { skipped += 1; continue; }
+    recordPayment({
+      customerId: r.customerId, amount: r.amount, paymentMethod: r.method,
+      paymentDate: /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') ? r.date : today(),
+      note: r.note || 'Bulk payment entry',
+    }, role);
+    done += 1;
+  }
+  logActivity('PAYMENTS_BULK', `Bulk payments entry: ${done} payment(s) added, ${skipped} skipped.`, role);
+  return { done, skipped };
+}
+
+/* ---------- 9. Old model flag ---------- */
+function setOldModel({ itemId, isOldModel }, role) {
+  const db = getDb();
+  const item = toPlain(db.prepare('SELECT id,name FROM items WHERE id=? AND is_active=1').get(itemId));
+  if (!item) throw new Error('Item not found.');
+  db.prepare(`UPDATE items SET is_old_model=?, updated_at=datetime('now','localtime') WHERE id=?`)
+    .run(isOldModel ? 1 : 0, itemId);
+  logActivity('OLD_MODEL', `${item.name} marked as ${isOldModel ? 'OLD MODEL (sell first)' : 'normal model'}.`, role);
+  return { itemId, isOldModel: Boolean(isOldModel) };
+}
+
+module.exports = {
+  getStockHealth, getSupplierLedger, addSupplierEntry, setSupplierOpeningBalance,
+  getDailyClosing, processReturn, getBillReturns,
+  parseRateFile, applyRateUpdate, parsePaymentsFile, bulkImportPayments, setOldModel,
+};
