@@ -1,0 +1,142 @@
+const crypto = require('node:crypto');
+const { getDb, runTransaction, toPlain } = require('./database');
+
+const SCRYPT_KEY_LEN = 64;
+const PIN_REGEX = /^\d{4,6}$/;
+
+function validatePinFormat(pin, label = 'PIN') {
+  const str = String(pin ?? '').trim();
+  if (!PIN_REGEX.test(str)) {
+    throw new Error(`${label} must be 4 to 6 digits (numbers only).`);
+  }
+  return str;
+}
+
+function hashPin(pin, saltHex = null) {
+  const salt = saltHex ? Buffer.from(saltHex, 'hex') : crypto.randomBytes(16);
+  const derived = crypto.scryptSync(String(pin), salt, SCRYPT_KEY_LEN);
+  return {
+    hash: derived.toString('hex'),
+    salt: salt.toString('hex'),
+  };
+}
+
+function verifyPinHash(pin, storedHashHex, storedSaltHex) {
+  if (!storedHashHex || !storedSaltHex) return false;
+  const { hash } = hashPin(pin, storedSaltHex);
+  const a = Buffer.from(hash, 'hex');
+  const b = Buffer.from(storedHashHex, 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function getSetupStatus() {
+  const db = getDb();
+  const row = toPlain(db.prepare('SELECT COUNT(*) AS count FROM users').get());
+  const autoLockRow = toPlain(
+    db.prepare(`SELECT value FROM settings WHERE key = 'auto_lock_minutes'`).get()
+  );
+  const autoLockMinutes = Math.max(1, Number(autoLockRow?.value) || 5);
+  return {
+    isSetupComplete: Number(row?.count) >= 2,
+    autoLockMinutes,
+  };
+}
+
+function setupInitialPins({ ownerPin, salesmanPin }) {
+  const cleanOwner = validatePinFormat(ownerPin, 'Owner PIN');
+  const cleanSalesman = validatePinFormat(salesmanPin, 'Salesman PIN');
+
+  if (cleanOwner === cleanSalesman) {
+    throw new Error('Owner PIN and Salesman PIN must be different for security.');
+  }
+
+  return runTransaction((db) => {
+    const existing = toPlain(db.prepare('SELECT COUNT(*) AS count FROM users').get());
+    if (Number(existing?.count) > 0) {
+      throw new Error('PINs are already configured. Please unlock the app.');
+    }
+
+    const owner = hashPin(cleanOwner);
+    const salesman = hashPin(cleanSalesman);
+
+    const insert = db.prepare(
+      `INSERT INTO users (role, pin_hash, pin_salt) VALUES (?, ?, ?)`
+    );
+    insert.run('OWNER', owner.hash, owner.salt);
+    insert.run('SALESMAN', salesman.hash, salesman.salt);
+
+    return { ok: true };
+  });
+}
+
+function verifyRolePin(role, pin) {
+  const normalizedRole = String(role || '').toUpperCase();
+  if (normalizedRole !== 'OWNER' && normalizedRole !== 'SALESMAN') {
+    throw new Error('Invalid role selected.');
+  }
+  const cleanPin = String(pin ?? '').trim();
+  if (!PIN_REGEX.test(cleanPin)) {
+    return { valid: false, error: 'Please enter a valid 4 to 6 digit PIN.' };
+  }
+
+  const db = getDb();
+  const user = toPlain(
+    db.prepare('SELECT role, pin_hash, pin_salt FROM users WHERE role = ?').get(normalizedRole)
+  );
+  if (!user) {
+    return { valid: false, error: 'Role is not configured yet.' };
+  }
+
+  const valid = verifyPinHash(cleanPin, user.pin_hash, user.pin_salt);
+  if (!valid) {
+    return { valid: false, error: 'Incorrect PIN. Please try again.' };
+  }
+
+  return { valid: true, role: user.role };
+}
+
+function verifyOwnerPin(pin) {
+  const cleanPin = String(pin ?? '').trim();
+  if (!PIN_REGEX.test(cleanPin)) return false;
+  const db = getDb();
+  const owner = toPlain(db.prepare("SELECT pin_hash, pin_salt FROM users WHERE role = 'OWNER'").get());
+  if (!owner) return false;
+  return verifyPinHash(cleanPin, owner.pin_hash, owner.pin_salt);
+}
+
+function getShopHeaderInfo() {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT key, value FROM settings WHERE key IN ('shop_name', 'shop_address', 'shop_phone', 'shop_phones', 'auto_lock_minutes', 'default_low_stock_limit', 'auto_print_bill', 'bill_copies', 'salesman_discount', 'receipt_show_logo')`
+    )
+    .all();
+  const map = {};
+  for (const r of rows) {
+    map[r.key] = r.value;
+  }
+  return {
+    shopName: map.shop_name || 'Malik Yasir Electronics & Electric Store',
+    shopAddress: map.shop_address || 'Address',
+    shopPhone: (() => { try { const a = JSON.parse(map.shop_phones || '[]'); return a[0] || map.shop_phone || '0301 3216590'; } catch (_) { return map.shop_phone || '0301 3216590'; } })(),
+    shopPhones: (() => { try { const a = JSON.parse(map.shop_phones || '[]'); return a.length ? a : [map.shop_phone || '0301 3216590']; } catch (_) { return [map.shop_phone || '0301 3216590']; } })(),
+    autoPrintBill: map.auto_print_bill !== '0',
+    billCopies: Math.min(3, Math.max(1, Number(map.bill_copies) || 1)),
+    salesmanDiscount: map.salesman_discount === '1',
+    receiptShowLogo: map.receipt_show_logo !== '0',
+    autoLockMinutes: Math.max(1, Number(map.auto_lock_minutes) || 5),
+    defaultLowStockLimit: Math.max(0, Number(map.default_low_stock_limit) || 5),
+  };
+}
+
+module.exports = {
+  validatePinFormat,
+  hashPin,
+  verifyPinHash,
+  verifyOwnerPin,
+  getSetupStatus,
+  setupInitialPins,
+  verifyRolePin,
+  getShopHeaderInfo,
+};
