@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import SetupPinsPage from './pages/SetupPinsPage';
 import LockScreenPage from './pages/LockScreenPage';
+import LandingPage from './pages/LandingPage';
 import DashboardPage from './pages/DashboardPage';
 import ItemsPage from './pages/ItemsPage';
 import BillingPage from './pages/BillingPage';
@@ -28,6 +29,7 @@ export default function App() {
     defaultLowStockLimit: 5,
   });
   const [currentPage, setCurrentPage] = useState('dashboard');
+  const [showLanding, setShowLanding] = useState(true);
   const [itemsInitialTab, setItemsInitialTab] = useState('items');
   const [autoLockedReason, setAutoLockedReason] = useState('');
   const [toast, setToast] = useState(null);
@@ -181,6 +183,14 @@ export default function App() {
   }
 
   if (bootState === 'locked') {
+    if (showLanding) {
+      return (
+        <>
+          <LandingPage shopInfo={shopInfo} onEnter={() => setShowLanding(false)} />
+          <Toast toast={toast} onClose={() => setToast(null)} />
+        </>
+      );
+    }
     return (
       <>
         <LockScreenPage
@@ -200,7 +210,7 @@ export default function App() {
         onNavigate={handleNavigate}
         role={role}
         shopName={shopInfo.shopName}
-        onLock={() => handleLock('')}
+        onLock={() => { setShowLanding(true); handleLock(''); }}
       />
 
       <main key={currentPage} className="page-enter flex-1 overflow-y-auto m-3 ml-3 rounded-[26px] bg-slate-100 shadow-inner">
