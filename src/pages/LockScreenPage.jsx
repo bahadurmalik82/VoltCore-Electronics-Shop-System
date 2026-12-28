@@ -2,6 +2,22 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { ShieldCheck, UserCheck, Zap, AlertCircle, Clock } from 'lucide-react';
 import PinPad from '../components/PinPad';
 import { logoWhite } from '../assets/logo.js';
+import { fanImg, acImg, washingImg, fridgeImg, heaterImg, ovenImg, tvImg, wiresImg } from '../assets/appliances.js';
+
+const LEFT_APPLIANCES = [
+  { img: fanImg, label: 'Ceiling Fan', top: '6%', left: '3%', width: 210, delay: '0s' },
+  { img: acImg, label: 'Air Conditioner', top: '34%', left: '7%', width: 200, delay: '0.9s' },
+  { img: washingImg, label: 'Washing Machine', top: '62%', left: '3%', width: 165, delay: '1.7s' },
+];
+const RIGHT_APPLIANCES = [
+  { img: fridgeImg, label: 'Refrigerator', top: '5%', right: '4%', width: 150, delay: '0.5s' },
+  { img: heaterImg, label: 'Heater', top: '40%', right: '9%', width: 110, delay: '1.3s' },
+  { img: tvImg, label: 'LED TV', top: '66%', right: '4%', width: 205, delay: '0.2s' },
+];
+const SMALL_APPLIANCES = [
+  { img: ovenImg, label: 'Oven', top: '82%', left: '16%', width: 150, delay: '2.1s' },
+  { img: wiresImg, label: 'Wires & Switches', top: '84%', right: '16%', width: 165, delay: '1.1s' },
+];
 
 export default function LockScreenPage({ shopName, autoLockedReason, onUnlock }) {
   const [role, setRole] = useState('OWNER');
@@ -67,8 +83,15 @@ export default function LockScreenPage({ shopName, autoLockedReason, onUnlock })
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 flex items-center justify-center p-6">
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+    <div className="lock-root min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 flex items-center justify-center p-6">
+      {[...LEFT_APPLIANCES, ...RIGHT_APPLIANCES, ...SMALL_APPLIANCES].map((a) => (
+        <div key={a.label} className="lock-floater" aria-hidden="true"
+          style={{ top: a.top, left: a.left, right: a.right, width: a.width, animationDelay: a.delay }}>
+          <img src={a.img} alt="" />
+          <div className="lock-floater-label">{a.label}</div>
+        </div>
+      ))}
+      <div className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
         {/* Header */}
         <div className="bg-slate-900 px-8 py-6 text-center text-white">
           <img src={logoWhite} alt="M. Yasir Electronics" className="w-52 max-w-full h-auto mx-auto mb-3" />

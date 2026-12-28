@@ -1,45 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Fan, AirVent, Heater, WashingMachine, Refrigerator, Tv, Lightbulb,
-  Plug, Cable, Zap, ToggleLeft, MapPin, Phone, Store, ChevronUp, Sparkles,
-} from 'lucide-react';
+import { MapPin, Phone, Store, ChevronUp, Wrench, Package, ShoppingBag, Zap } from 'lucide-react';
 import { logoWhite } from '../assets/logo.js';
 import { ownerPhoto } from '../assets/ownerPhoto.js';
-
-/* Floating appliances — only in the empty left/right space, behind the panel */
-const LEFT_FLOATERS = [
-  { Icon: Fan, label: 'Ceiling Fan', top: '8%', left: '4%', size: 54, delay: '0s', spin: true },
-  { Icon: AirVent, label: 'Air Conditioner', top: '30%', left: '9%', size: 46, delay: '0.8s' },
-  { Icon: WashingMachine, label: 'Washing Machine', top: '54%', left: '3%', size: 50, delay: '1.6s' },
-  { Icon: Lightbulb, label: 'LED Bulb', top: '78%', left: '10%', size: 40, delay: '0.4s', glow: true },
-];
-const RIGHT_FLOATERS = [
-  { Icon: Refrigerator, label: 'Refrigerator', top: '10%', right: '5%', size: 50, delay: '0.5s' },
-  { Icon: Heater, label: 'Heater', top: '32%', right: '10%', size: 44, delay: '1.2s' },
-  { Icon: Tv, label: 'LED TV', top: '55%', right: '4%', size: 52, delay: '0.2s' },
-  { Icon: Cable, label: 'Wires & Cables', top: '79%', right: '11%', size: 42, delay: '1.9s' },
-];
-const SMALL_FLOATERS = [
-  { Icon: Plug, top: '18%', left: '17%', size: 26, delay: '1s' },
-  { Icon: ToggleLeft, top: '68%', left: '18%', size: 26, delay: '2.2s' },
-  { Icon: Zap, top: '20%', right: '18%', size: 26, delay: '0.6s', glow: true },
-  { Icon: Plug, top: '70%', right: '17%', size: 26, delay: '1.4s' },
-];
-
-function Floater({ Icon, label, size, delay, spin, glow, style }) {
-  return (
-    <div className="landing-floater" style={{ ...style, animationDelay: delay }} aria-hidden="true">
-      <div className="landing-floater-card">
-        <Icon
-          style={{ width: size, height: size }}
-          className={`${spin ? 'landing-spin-slow' : ''} ${glow ? 'text-amber-300' : 'text-sky-200'}`}
-          strokeWidth={1.4}
-        />
-        {label && <span>{label}</span>}
-      </div>
-    </div>
-  );
-}
 
 export default function LandingPage({ shopInfo, onEnter }) {
   const [opening, setOpening] = useState(false);
@@ -53,76 +15,90 @@ export default function LandingPage({ shopInfo, onEnter }) {
   const enter = () => {
     if (opening) return;
     setOpening(true);
-    setTimeout(onEnter, 750); // landing page scrolls up, then lock screen
+    setTimeout(onEnter, 750);
   };
 
   const phones = shopInfo?.shopPhones?.length ? shopInfo.shopPhones : [shopInfo?.shopPhone].filter(Boolean);
 
   return (
     <div className={`landing-root ${opening ? 'landing-opening' : ''}`}>
-      {/* Background glow */}
       <div className="landing-bg" aria-hidden="true">
         <div className="landing-glow landing-glow-a" />
         <div className="landing-glow landing-glow-b" />
         <div className="landing-glow landing-glow-c" />
       </div>
 
-      {/* Floating appliances in empty side space */}
-      {LEFT_FLOATERS.map((f, i) => (
-        <Floater key={`l${i}`} {...f} style={{ top: f.top, left: f.left }} />
-      ))}
-      {RIGHT_FLOATERS.map((f, i) => (
-        <Floater key={`r${i}`} {...f} style={{ top: f.top, right: f.right }} />
-      ))}
-      {SMALL_FLOATERS.map((f, i) => (
-        <Floater key={`s${i}`} {...f} style={{ top: f.top, left: f.left, right: f.right }} />
-      ))}
+      {/* Top bar: logo left, Enter button right */}
+      <header className="landing-topbar">
+        <img src={logoWhite} alt="M. Yasir Electronics" className="landing-top-logo" />
+        <button type="button" onClick={enter} className="landing-enter-top" disabled={opening}>
+          <Store className="w-5 h-5" />
+          {opening ? 'Opening...' : 'Enter the Shop'}
+          <ChevronUp className={`w-5 h-5 ${opening ? '' : 'landing-bounce'}`} />
+        </button>
+      </header>
 
-      {/* Center glass panel */}
-      <main className="landing-panel">
-        <img src={logoWhite} alt="M. Yasir Electronics" className="landing-logo" />
+      <main className="landing-stack">
+        {/* 1. Dua — separate element, complete dua in one line, translation below */}
+        <section className="landing-card landing-dua-card">
+          <p className="landing-dua-arabic" dir="rtl" lang="ar">
+            بِسْمِ اللَّهِ تَوَكَّلْتُ عَلَى اللَّهِ، اللَّهُمَّ إِنِّي أَسْأَلُكَ رِزْقًا طَيِّبًا وَعَمَلًا مُتَقَبَّلًا
+          </p>
+          <p className="landing-dua-text">
+            “In the name of Allah, I place my trust in Allah. O Allah, I ask You for pure
+            provision and accepted work.” — Dua before starting the day's business
+          </p>
+        </section>
 
-        <div className="landing-dua">
-          <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-          <div>
-            <p className="landing-dua-arabic" dir="rtl" lang="ar">
-              بِسْمِ اللَّهِ تَوَكَّلْتُ عَلَى اللَّهِ، اللَّهُمَّ إِنِّي أَسْأَلُكَ رِزْقًا طَيِّبًا وَعَمَلًا مُتَقَبَّلًا
-            </p>
-            <p className="landing-dua-text">
-              “In the name of Allah, I place my trust in Allah. O Allah, I ask You for pure
-              provision and accepted work.” — Dua before starting the day's business
-            </p>
-          </div>
-        </div>
-
-        <div className="landing-owner">
+        {/* 2. Owner picture + complete shop name */}
+        <section className="landing-card landing-owner-card">
           <img src={ownerPhoto} alt="Shop Owner" className="landing-owner-photo" />
           <div className="min-w-0">
             <p className="landing-owner-role">Owner</p>
-            <h1 className="landing-shop-name">{shopInfo?.shopName || 'Malik Yasir Electronics & Electric Store'}</h1>
-            <p className="landing-shop-line">
-              <MapPin className="w-3.5 h-3.5" /> {shopInfo?.shopAddress || 'Main Road Near Al Habib Bank, Ubauro, Ghotki'}
+            <h1 className="landing-shop-name">
+              {shopInfo?.shopName || 'Malik Yasir Electronics & Electric Store'}
+            </h1>
+            <p className="landing-clock">
+              {now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+              {'  •  '}
+              {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
             </p>
-            {phones.map((ph) => (
-              <p key={ph} className="landing-shop-line"><Phone className="w-3.5 h-3.5" /> {ph}</p>
-            ))}
-            <div className="landing-badges">
-              <span>Wholesale</span><span>Retail</span><span>All Electric Items</span>
-            </div>
           </div>
-        </div>
+        </section>
 
-        <button type="button" onClick={enter} className="landing-enter" disabled={opening}>
-          <Store className="w-5 h-5" />
-          {opening ? 'Opening the Shop...' : 'Enter the Shop'}
-          <ChevronUp className={`w-5 h-5 ${opening ? '' : 'landing-bounce'}`} />
-        </button>
+        {/* 3. Note from the Owner + services */}
+        <section className="landing-card">
+          <h2 className="landing-card-title">A Note From the Owner</h2>
+          <p className="landing-note">
+            Assalam-o-Alaikum and welcome to our shop. We have all kinds of electric appliances
+            available — fans, air conditioners, heaters, ovens, washing machines, refrigerators
+            and every small electric item for your home and business. We also repair appliances
+            with honest work and fair rates. Whether you buy one piece or in bulk, you will get
+            quality items, true rates and respectful service, In Sha Allah.
+          </p>
+          <div className="landing-services">
+            <span><Package className="w-4 h-4" /> Wholesale</span>
+            <span><ShoppingBag className="w-4 h-4" /> Retail</span>
+            <span><Wrench className="w-4 h-4" /> Repairing</span>
+            <span><Zap className="w-4 h-4" /> All Electronic Items</span>
+          </div>
+        </section>
 
-        <p className="landing-clock">
-          {now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-          {'  •  '}
-          {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
-        </p>
+        {/* 4. Contact details + address — separate sub elements */}
+        <section className="landing-contact-row">
+          <div className="landing-card landing-contact-card">
+            <h3 className="landing-contact-title"><Phone className="w-4 h-4" /> Contact Details</h3>
+            {phones.map((ph) => (
+              <p key={ph} className="landing-contact-line">{ph}</p>
+            ))}
+          </div>
+          <div className="landing-card landing-contact-card">
+            <h3 className="landing-contact-title"><MapPin className="w-4 h-4" /> Shop Address</h3>
+            <p className="landing-contact-line">
+              {shopInfo?.shopAddress || 'Main Road Near Al Habib Bank, Ubauro, Ghotki'}
+            </p>
+          </div>
+        </section>
       </main>
     </div>
   );
