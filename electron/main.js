@@ -13,6 +13,7 @@ const settingsDb = require('./db/settings');
 const activityDb = require('./db/activity');
 const bulkStockDb = require('./db/bulkStock');
 const { buildTablePdf } = require('./db/pdfExport');
+const reliabilityDb = require('./db/reliability');
 const suppliersDb = require('./db/suppliers');
 const backupDb = require('./db/backup');
 const extrasDb = require('./db/extras');
@@ -56,6 +57,7 @@ function handleIpc(channel, handler) {
       const data = await handler(...args);
       return { ok: true, data };
     } catch (err) {
+      try { reliabilityDb.logError(app.getPath('userData'), channel, err); } catch { /* ignore */ }
       return {
         ok: false,
         error: err?.message || 'An unexpected error occurred.',
@@ -385,6 +387,12 @@ function registerIpcHandlers() {
       footer: `Total pending credit: Rs. ${total.toLocaleString('en-PK')}  |  Customers: ${rows.length}`,
       fileName: 'credit-customers-list.pdf',
     });
+  });
+
+  // --- Reliability: health check + backup reminder (Owner only) ---
+  handleIpc('system:health', () => {
+    requireOwner();
+    return reliabilityDb.getHealth(app.getPath('userData'));
   });
 
   // --- Recent Activities ---

@@ -54,6 +54,9 @@ contextBridge.exposeInMainWorld('api', {
     getById: (billId) => ipcRenderer.invoke('bills:getById', billId),
     cancel: (payload) => ipcRenderer.invoke('bills:cancel', payload),
   },
+  system: {
+    health: () => ipcRenderer.invoke('system:health'),
+  },
   lowStock: {
     list: () => ipcRenderer.invoke('lowStock:list'),
     add: (itemId) => ipcRenderer.invoke('lowStock:add', itemId),

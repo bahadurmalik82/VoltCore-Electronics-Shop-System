@@ -19,6 +19,7 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [health, setHealth] = useState(null);
 
   const loadSummary = useCallback(async () => {
     setLoading(true);
@@ -39,7 +40,10 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
 
   useEffect(() => {
     loadSummary();
-  }, [loadSummary]);
+    if (isOwner) {
+      window.api.system.health().then((res) => { if (res.ok) setHealth(res.data); }).catch(() => {});
+    }
+  }, [loadSummary, isOwner]);
 
   const handleQuickFuture = (feature, phase) => {
     onShowToast({
@@ -50,6 +54,20 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
 
   return (
     <div className="p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+      {isOwner && health && (!health.ok || health.backup.needsUsbBackup) && (
+        <div className={`rounded-2xl border p-4 text-sm font-semibold ${!health.ok ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+          {!health.ok
+            ? 'Warning: database health check found a problem. Please take a backup now and contact support.'
+            : health.backup.daysSinceManualBackup === null
+              ? 'Backup reminder: no manual/USB backup yet. Go to Backup & Restore and copy a backup to USB.'
+              : `Backup reminder: last manual/USB backup was ${health.backup.daysSinceManualBackup} days ago. Please copy a fresh backup to USB.`}
+        </div>
+      )}
+      {isOwner && health && health.ok && !health.backup.needsUsbBackup && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-semibold text-emerald-800">
+          System healthy: database check passed, {health.counts.bills.toLocaleString()} bills, {health.counts.items.toLocaleString()} items, {health.counts.customers.toLocaleString()} customers saved safely.
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
