@@ -82,6 +82,9 @@ export default function SuppliersPage({ role, onShowToast }) {
           <p className="text-sm text-slate-500 mt-1">People and companies you buy stock from. Add one by one, or upload one Excel/CSV file for all.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button onClick={async () => { const r = await window.api.suppliers.exportPdf(); if (r.ok && !r.data.canceled) toast('success', 'Suppliers PDF saved.'); else if (!r.ok) toast('error', r.error || 'Export failed.'); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50">
+            <FileDown className="w-4 h-4" /> Export PDF List
+          </button>
           <button onClick={saveSample} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50">
             <FileDown className="w-4 h-4" /> Sample File
           </button>

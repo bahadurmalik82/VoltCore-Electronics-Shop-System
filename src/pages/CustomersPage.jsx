@@ -143,6 +143,7 @@ export default function CustomersPage({ role, onShowToast }) {
             <button onClick={() => setBulkOpen(true)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50"><Rows3 className="w-4 h-4" /> Bulk Entry (Register)</button>
             <button onClick={pickImport} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50"><Upload className="w-4 h-4" /> Import Excel/CSV</button>
             <button onClick={saveSample} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50"><FileDown className="w-4 h-4" /> Sample File</button>
+            <button onClick={async () => { const r = await window.api.customers.exportCreditPdf(); if (r.ok && !r.data.canceled) toast('success', 'Credit customers PDF saved.'); else if (!r.ok) toast('error', r.error || 'Export failed.'); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50"><FileDown className="w-4 h-4" /> Udhaar List PDF</button>
             <PaymentsBulk toast={toast} onChanged={load} />
             <button onClick={openAdd} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm"><Plus className="w-4 h-4" /> Add Customer</button>
           </div>

@@ -12,6 +12,7 @@ const reportsDb = require('./db/reports');
 const settingsDb = require('./db/settings');
 const activityDb = require('./db/activity');
 const bulkStockDb = require('./db/bulkStock');
+const { buildTablePdf } = require('./db/pdfExport');
 const suppliersDb = require('./db/suppliers');
 const backupDb = require('./db/backup');
 const extrasDb = require('./db/extras');
@@ -326,23 +327,64 @@ function registerIpcHandlers() {
     return { canceled: false, filePath: res.filePath };
   });
 
-  // --- Low Stock export (Excel/CSV) ---
-  handleIpc('lowStock:exportCsv', async () => {
-    requireAuth();
-    const rows = itemsDb.listLowStock();
+  // --- PDF list exports (all lists export as PDF; sample templates stay CSV) ---
+  async function savePdfList({ title, subtitle, headers, rows, footer, fileName }) {
     const res = await dialog.showSaveDialog(mainWindow, {
-      title: 'Save Low Stock List (opens in Excel)',
-      defaultPath: 'low-stock-list.csv',
-      filters: [{ name: 'CSV Files (*.csv)', extensions: ['csv'] }],
+      title: `Save ${title} (PDF)`,
+      defaultPath: fileName,
+      filters: [{ name: 'PDF Files (*.pdf)', extensions: ['pdf'] }],
     });
     if (res.canceled || !res.filePath) return { canceled: true };
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [
-      'Item Code,Item Name,Company,Size,Quality,Stock Left,Low Stock Limit,Order Placed',
-      ...rows.map((r) => [r.item_code, r.name, r.company, r.size, r.quality, r.stock_quantity, r.low_stock_limit, r.order_placed ? 'Yes' : 'No'].map(esc).join(',')),
-    ];
-    fs.writeFileSync(res.filePath, '\uFEFF' + lines.join('\n'), 'utf8');
+    const shop = authDb.getShopHeaderInfo ? authDb.getShopHeaderInfo() : null;
+    const pdf = buildTablePdf({
+      title,
+      subtitle: subtitle || `${shop?.shopName || 'Malik Yasir Electronics & Electric Store'}  |  ${new Date().toLocaleString('en-GB')}`,
+      headers, rows, footer,
+    });
+    fs.writeFileSync(res.filePath, pdf);
     return { canceled: false, filePath: res.filePath, count: rows.length };
+  }
+
+  handleIpc('lowStock:exportPdf', async () => {
+    requireAuth();
+    const rows = itemsDb.listLowStock();
+    return savePdfList({
+      title: 'Low Stock List',
+      headers: ['Item Code', 'Item Name', 'Company', 'Size', 'Quality', 'Stock Left', 'Limit', 'Order Placed'],
+      rows: rows.map((r) => [r.item_code, r.name, r.company, r.size, r.quality, r.stock_quantity, r.low_stock_limit, r.order_placed ? 'Yes' : 'No']),
+      footer: `Total low stock items: ${rows.length}`,
+      fileName: 'low-stock-list.pdf',
+    });
+  });
+
+  handleIpc('suppliers:exportPdf', async () => {
+    const role = requireAuth();
+    const rows = suppliersDb.listSuppliers('');
+    const isOwner = role === 'OWNER';
+    return savePdfList({
+      title: 'Suppliers List',
+      headers: isOwner
+        ? ['Supplier Name', 'Phone', 'City', 'Address', 'Payable Balance']
+        : ['Supplier Name', 'Phone', 'City', 'Address'],
+      rows: rows.map((r) => (isOwner
+        ? [r.name, r.phone, r.city, r.address, `Rs. ${Number(r.current_balance || 0).toLocaleString('en-PK')}`]
+        : [r.name, r.phone, r.city, r.address])),
+      footer: `Total suppliers: ${rows.length}`,
+      fileName: 'suppliers-list.pdf',
+    });
+  });
+
+  handleIpc('customers:exportCreditPdf', async () => {
+    requireOwner();
+    const rows = customersDb.listCustomers({ pendingOnly: true, sortByBalanceDesc: true });
+    const total = rows.reduce((sum, r) => sum + Number(r.current_balance || 0), 0);
+    return savePdfList({
+      title: 'Credit Customers List (Pending Udhaar)',
+      headers: ['Customer Name', 'Phone', 'Address', 'Pending Balance'],
+      rows: rows.map((r) => [r.name, r.phone, r.address, `Rs. ${Number(r.current_balance || 0).toLocaleString('en-PK')}`]),
+      footer: `Total pending credit: Rs. ${total.toLocaleString('en-PK')}  |  Customers: ${rows.length}`,
+      fileName: 'credit-customers-list.pdf',
+    });
   });
 
   // --- Recent Activities ---
@@ -524,18 +566,34 @@ function registerIpcHandlers() {
     return reportsDb.getReport(payload || {});
   });
 
-  handleIpc('reports:exportCsv', async ({ kind, fromDate, toDate } = {}) => {
+  handleIpc('reports:exportPdf', async ({ kind, fromDate, toDate } = {}) => {
     requireOwner();
     const report = reportsDb.getReport({ fromDate, toDate });
     const csv = reportsDb.buildReportCsv(report, kind);
-    const res = await dialog.showSaveDialog(mainWindow, {
-      title: 'Save Report CSV (opens in Excel)',
-      defaultPath: `report-${kind}-${fromDate}-to-${toDate}.csv`,
-      filters: [{ name: 'CSV Files (*.csv)', extensions: ['csv'] }],
+    const lines = csv.trim().split(/\r?\n/);
+    const parse = (line) => {
+      const out = []; let cur = ''; let inQ = false;
+      for (let i = 0; i < line.length; i += 1) {
+        const ch = line[i];
+        if (inQ) {
+          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i += 1; }
+          else if (ch === '"') inQ = false;
+          else cur += ch;
+        } else if (ch === '"') inQ = true;
+        else if (ch === ',') { out.push(cur); cur = ''; }
+        else cur += ch;
+      }
+      out.push(cur);
+      return out;
+    };
+    const titles = { bills: 'Bills Report', udhaar: 'Pending Credit Report', stock: 'Stock Report', bestSellers: 'Best Sellers Report' };
+    return savePdfList({
+      title: titles[kind] || 'Report',
+      subtitle: `Malik Yasir Electronics & Electric Store  |  ${fromDate} to ${toDate}`,
+      headers: parse(lines[0]),
+      rows: lines.slice(1).map(parse),
+      fileName: `report-${kind}-${fromDate}-to-${toDate}.pdf`,
     });
-    if (res.canceled || !res.filePath) return { canceled: true };
-    fs.writeFileSync(res.filePath, '\uFEFF' + csv, 'utf8');
-    return { canceled: false, filePath: res.filePath };
   });
 
   // --- Settings (Owner only) ---

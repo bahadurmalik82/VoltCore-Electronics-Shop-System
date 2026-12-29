@@ -56,15 +56,15 @@ export default function ReportsPage({ onShowToast }) {
     }
   };
 
-  const exportCsv = async (kind) => {
-    const res = await window.api.reports.exportCsv({ kind, fromDate, toDate });
+  const exportPdf = async (kind) => {
+    const res = await window.api.reports.exportPdf({ kind, fromDate, toDate });
     if (!res.ok) toast('error', res.error || 'Export failed.');
     else if (!res.data?.canceled) toast('success', 'Report file saved. It will open in Excel.');
   };
 
   const s = report?.summary;
   const exportBtn = (kind) => (
-    <button onClick={() => exportCsv(kind)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-xs text-slate-700">
+    <button onClick={() => exportPdf(kind)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-xs text-slate-700">
       <Download className="w-3.5 h-3.5" /> Excel/CSV
     </button>
   );

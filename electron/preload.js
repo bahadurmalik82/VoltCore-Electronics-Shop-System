@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('api', {
     saveSampleCsv: () => ipcRenderer.invoke('stock:saveSampleCsv'),
   },
   customers: {
+    exportCreditPdf: () => ipcRenderer.invoke('customers:exportCreditPdf'),
     quickList: (search) => ipcRenderer.invoke('customers:quickList', search),
     quickCreate: (payload) => ipcRenderer.invoke('customers:quickCreate', payload),
     list: (filters) => ipcRenderer.invoke('customers:list', filters),
@@ -58,9 +59,10 @@ contextBridge.exposeInMainWorld('api', {
     add: (itemId) => ipcRenderer.invoke('lowStock:add', itemId),
     remove: (itemId) => ipcRenderer.invoke('lowStock:remove', itemId),
     setOrderPlaced: (payload) => ipcRenderer.invoke('lowStock:setOrderPlaced', payload),
-    exportCsv: () => ipcRenderer.invoke('lowStock:exportCsv'),
+    exportPdf: () => ipcRenderer.invoke('lowStock:exportPdf'),
   },
   suppliers: {
+    exportPdf: () => ipcRenderer.invoke('suppliers:exportPdf'),
     list: (search) => ipcRenderer.invoke('suppliers:list', search),
     create: (payload) => ipcRenderer.invoke('suppliers:create', payload),
     update: (payload) => ipcRenderer.invoke('suppliers:update', payload),
@@ -78,7 +80,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   reports: {
     get: (payload) => ipcRenderer.invoke('reports:get', payload),
-    exportCsv: (payload) => ipcRenderer.invoke('reports:exportCsv', payload),
+    exportPdf: (payload) => ipcRenderer.invoke('reports:exportPdf', payload),
     stockHealth: (days) => ipcRenderer.invoke('reports:stockHealth', days),
     dailyClosing: (date) => ipcRenderer.invoke('reports:dailyClosing', date),
   },

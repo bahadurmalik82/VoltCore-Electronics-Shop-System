@@ -51,7 +51,7 @@ export default function LowStockPage({ shopInfo, onShowToast }) {
   };
 
   const exportList = async () => {
-    const res = await window.api.lowStock.exportCsv();
+    const res = await window.api.lowStock.exportPdf();
     if (!res.ok) return toast('error', res.error || 'Export failed.');
     if (!res.data?.canceled) toast('success', `Low stock list saved (${res.data.count} items). It opens in Excel.`);
   };
@@ -98,7 +98,7 @@ export default function LowStockPage({ shopInfo, onShowToast }) {
       <div className="flex flex-wrap gap-2 mb-4">
         <button onClick={exportList} disabled={list.length === 0}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold text-sm">
-          <FileDown className="w-4 h-4" /> Export Excel List
+          <FileDown className="w-4 h-4" /> Export PDF List
         </button>
         <button onClick={printList} disabled={list.length === 0}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white font-bold text-sm">
