@@ -6,9 +6,9 @@ import { formatQty, todayISO } from '../utils/format';
 const inputCls = 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm bg-white';
 const labelCls = 'block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5';
 
-export default function SalesmanStockPage({ role, onShowToast }) {
+export default function SalesmanStockPage({ role, onShowToast, initialTab = 'check', embedded = false }) {
   const isOwner = role === 'OWNER';
-  const [tab, setTab] = useState('check'); // 'check' | 'add'
+  const [tab, setTab] = useState(initialTab);
   const [items, setItems] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);

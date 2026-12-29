@@ -1,3 +1,4 @@
+import SalesmanStockPage from './SalesmanStockPage';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Search,
@@ -447,6 +448,7 @@ export default function ItemsPage({
       ? [
           { id: 'categories', label: 'Categories', icon: Tags },
           { id: 'stock', label: 'Add Stock', icon: PackagePlus },
+          { id: 'bulk', label: 'Bulk Import Stock', icon: PackagePlus },
         ]
       : []),
     {
@@ -1171,6 +1173,10 @@ export default function ItemsPage({
       )}
 
       {/* ================= TAB 4: LOW STOCK & STOCK VALUE ================= */}
+      {activeTab === 'bulk' && isOwner && (
+        <SalesmanStockPage role={role} onShowToast={onShowToast} initialTab="bulk" embedded />
+      )}
+
       {activeTab === 'value' && (
         <div className="space-y-6">
           {isOwner && stockSummary && (
