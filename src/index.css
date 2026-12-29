@@ -245,3 +245,76 @@ button:active { transform: scale(0.98); }
   .landing-premium .landing-note { font-size: 13.5px; line-height: 1.6; }
 }
 @media (prefers-reduced-motion: reduce) { .landing-photo-bg { animation: none; } }
+
+/* ===== Landing v4: Dua top, date/time right, owner+note, contact, big Enter ===== */
+.landing-v4 { font-family: 'Times New Roman', Times, serif; }
+.landing-logo-small { width: 132px !important; }
+.landing-v4-stack {
+  position: relative; z-index: 10; width: min(1080px, 95vw);
+  display: flex; flex-direction: column; gap: 16px; margin-top: 58px;
+  animation: landing-panel-in 0.8s cubic-bezier(0.22,1,0.36,1) both;
+  color: #fffdf5;
+}
+.landing-v4 .landing-glass { border-radius: 24px; padding: 20px 26px; }
+.landing-v4-top { display: grid; grid-template-columns: 1fr 240px; gap: 16px; align-items: stretch; }
+.landing-v4-dua { text-align: center; }
+.landing-v4-bismillah { font-size: clamp(20px, 2.6vw, 28px); color: #fde68a; font-weight: 700; line-height: 1.7; }
+.landing-v4-dua-line {
+  font-size: clamp(17px, 2.2vw, 24px); color: #fffdf5; font-weight: 600; line-height: 1.8;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px;
+}
+.landing-v4-dua-translation {
+  font-size: 15px; font-style: italic; line-height: 1.6; color: rgba(255,253,245,0.88);
+  margin-top: 8px; padding-top: 10px; border-top: 1px solid rgba(252,211,77,0.35);
+}
+.landing-v4-datetime { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; }
+.landing-v4-gold { color: #fcd34d; }
+.landing-v4-date { font-size: 16px; color: #fffdf5; line-height: 1.45; }
+.landing-v4-time { font-size: 26px; font-weight: 700; color: #fde68a; font-variant-numeric: tabular-nums; letter-spacing: 0.03em; }
+
+.landing-v4-middle { display: grid; grid-template-columns: 300px 1fr; gap: 28px; align-items: center; }
+.landing-v4-owner { text-align: center; }
+.landing-v4-owner-photo {
+  width: 168px; height: 168px; object-fit: cover; border-radius: 24px; margin: 0 auto 12px;
+  border: 2px solid rgba(252,211,77,0.65); box-shadow: 0 18px 40px rgba(0,0,0,0.55);
+}
+.landing-v4-shop-name { font-size: 22px; font-weight: 700; line-height: 1.3; color: #fffdf5; margin-top: 3px; }
+.landing-v4 .landing-card-title { color: #fcd34d; font-size: 14px; letter-spacing: 0.12em; text-transform: uppercase; }
+.landing-v4 .landing-note { color: rgba(255,253,245,0.94); font-size: 16.5px; line-height: 1.7; }
+.landing-v4-services { flex-wrap: nowrap; }
+.landing-v4-services span {
+  background: rgba(245,158,11,0.14); border: 1px solid rgba(252,211,77,0.4); color: #fde68a;
+  font-size: 14px; padding: 8px 14px; white-space: nowrap;
+}
+
+.landing-v4-contact { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 22px; }
+.landing-v4-contact-item h3 {
+  display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700;
+  letter-spacing: 0.12em; text-transform: uppercase; color: #fcd34d; margin-bottom: 6px;
+}
+.landing-v4-contact-item p { font-size: 17px; color: #fffdf5; line-height: 1.5; }
+
+.landing-v4-enter {
+  width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px;
+  padding: 19px; border-radius: 20px; cursor: pointer;
+  font-family: 'Times New Roman', Times, serif; font-size: 22px; font-weight: 700; letter-spacing: 0.06em;
+  color: #1a1206; background: linear-gradient(180deg, #f6d488, #d9a441);
+  border: 1px solid rgba(255,240,200,0.8);
+  box-shadow: 0 20px 44px rgba(217,164,65,0.35), inset 0 1px 0 rgba(255,255,255,0.7);
+  transition: transform 0.18s ease, filter 0.18s ease, box-shadow 0.18s ease;
+}
+.landing-v4-enter:hover:not(:disabled) { transform: translateY(-2px); filter: brightness(1.06); box-shadow: 0 26px 52px rgba(217,164,65,0.45), inset 0 1px 0 rgba(255,255,255,0.7); }
+.landing-v4-enter:active:not(:disabled) { transform: scale(0.99); }
+.landing-v4-enter:disabled { opacity: 0.85; cursor: wait; }
+@media (max-width: 900px) {
+  .landing-v4-top, .landing-v4-middle, .landing-v4-contact { grid-template-columns: 1fr; }
+  .landing-v4-services { flex-wrap: wrap; }
+  .landing-v4-dua-line { white-space: normal; }
+}
+@media (max-height: 820px) {
+  .landing-v4-stack { gap: 11px; margin-top: 50px; }
+  .landing-v4 .landing-glass { padding: 14px 22px; }
+  .landing-v4-owner-photo { width: 128px; height: 128px; }
+  .landing-v4 .landing-note { font-size: 15px; line-height: 1.55; }
+  .landing-v4-enter { padding: 15px; font-size: 20px; }
+}
