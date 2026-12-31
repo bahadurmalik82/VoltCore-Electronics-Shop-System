@@ -24,11 +24,20 @@ function Bar3D({ value, max, color, label, sub }) {
 export default function SalesGraph() {
   const [mode, setMode] = useState('daily');
   const [data, setData] = useState(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
+    setError('');
+    if (!window.api?.reports?.graphData) {
+      setError('Graph data is not available. Please replace both src and electron folders, then restart the software.');
+      return;
+    }
     window.api.reports.graphData(mode)
-      .then((res) => { if (res.ok) setData(res.data); })
-      .catch(() => {});
+      .then((res) => {
+        if (res.ok) setData(res.data);
+        else setError(res.error || 'Could not load graph data.');
+      })
+      .catch((e) => setError(e?.message || 'Could not load graph data.'));
   }, [mode]);
 
   const buckets = data?.buckets || [];
@@ -99,14 +108,16 @@ export default function SalesGraph() {
           </div>
         </div>
         <div className="gold-line w-24 mb-4" />
-        {buckets.length === 0 ? (
+        {error ? (
+          <p className="text-sm text-red-600 py-8 text-center font-semibold">{error}</p>
+        ) : buckets.length === 0 ? (
           <p className="text-sm text-slate-500 py-8 text-center">No sales yet. Graphs will appear after the first bill.</p>
         ) : (
           <>
             <div className="flex items-end gap-3 h-44">
               {buckets.map((b) => (
                 <Bar3D key={b.bucket} value={b.sales} max={maxSales}
-                  color="linear-gradient(180deg,#f6d488,#d9a441)" label={b.label} sub={`${b.bills} bills`} />
+                  color="#d9a441" label={b.label} sub={`${b.bills} bills`} />
               ))}
             </div>
             <h3 className="text-sm font-bold text-slate-800 mt-6 mb-2">Profit (green) / Loss (red)</h3>
@@ -114,8 +125,8 @@ export default function SalesGraph() {
               {buckets.map((b) => (
                 <Bar3D key={b.bucket} value={b.profit} max={maxProfit}
                   color={b.profit >= 0
-                    ? 'linear-gradient(180deg,#6ee7b7,#059669)'
-                    : 'linear-gradient(180deg,#fca5a5,#dc2626)'}
+                    ? '#2e9e6b'
+                    : '#c0392b'}
                   label={b.label} />
               ))}
             </div>
@@ -128,15 +139,15 @@ export default function SalesGraph() {
         <div className="bg-white premium-card p-5 shadow-sm">
           <h3 className="text-sm font-bold text-slate-900 mb-3">Cash vs Credit Sale</h3>
           <div className="flex items-end gap-4 h-32">
-            <Bar3D value={cashTotal} max={splitMax} color="linear-gradient(180deg,#93c5fd,#2563eb)" label="Cash" />
-            <Bar3D value={creditTotal} max={splitMax} color="linear-gradient(180deg,#fcd34d,#d97706)" label="Credit" />
+            <Bar3D value={cashTotal} max={splitMax} color="#2f5aa8" label="Cash" />
+            <Bar3D value={creditTotal} max={splitMax} color="#d9a441" label="Credit" />
           </div>
         </div>
         <div className="bg-white premium-card p-5 shadow-sm">
           <h3 className="text-sm font-bold text-slate-900 mb-3">Wholesale vs Retail</h3>
           <div className="flex items-end gap-4 h-32">
-            <Bar3D value={wholesaleTotal} max={splitMax} color="linear-gradient(180deg,#c4b5fd,#7c3aed)" label="Wholesale" />
-            <Bar3D value={retailTotal} max={splitMax} color="linear-gradient(180deg,#f9a8d4,#db2777)" label="Retail" />
+            <Bar3D value={wholesaleTotal} max={splitMax} color="#5b6b8c" label="Wholesale" />
+            <Bar3D value={retailTotal} max={splitMax} color="#8c7a5b" label="Retail" />
           </div>
         </div>
         <div className="bg-white premium-card p-5 shadow-sm">
