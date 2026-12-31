@@ -120,25 +120,11 @@ export default function SalesGraph() {
         </div>
       )}
 
-      <div className="bg-white premium-card p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-          <h2 className="text-base font-bold text-slate-900">Sale &amp; Profit</h2>
-          <div className="flex gap-2">{modeBtn('daily', 'Daily')}{modeBtn('weekly', 'Weekly')}{modeBtn('monthly', 'Monthly')}</div>
-        </div>
-        {error ? (
-          <p className="text-sm text-red-600 py-6 text-center font-semibold">{error}</p>
-        ) : buckets.length === 0 ? (
-          <p className="text-sm text-slate-500 py-6 text-center">No sales yet. Graphs will appear after the first bill.</p>
-        ) : (
-          <>
-            <Bars buckets={buckets} field="sales" color="#d9a441" />
-            <Legend items={[['#d9a441', 'Sale amount']]} />
-            <h3 className="text-sm font-bold text-slate-800 mt-5 mb-2">Profit / Loss</h3>
-            <Bars buckets={buckets} field="profit" color="#2e9e6b" negativeColor="#c0392b" />
-            <Legend items={[['#2e9e6b', 'Profit'], ['#c0392b', 'Loss']]} />
-          </>
-        )}
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-bold text-slate-900">Cash, Credit, Wholesale &amp; Retail</h2>
+        <div className="flex gap-2">{modeBtn('daily', 'Daily')}{modeBtn('weekly', 'Weekly')}{modeBtn('monthly', 'Monthly')}</div>
       </div>
+      {error && <p className="text-sm text-red-600 text-center font-semibold">{error}</p>}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="bg-white premium-card p-5 shadow-sm">
