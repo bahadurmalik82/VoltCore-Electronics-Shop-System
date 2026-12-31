@@ -407,3 +407,12 @@ html.dark .bg-rose-100 { background:#fecdd3 !important; color:#4c0519 !important
 html.dark .text-emerald-900 { color: #a7f3d0 !important; }
 .cash-drawer-beige { background: #e8dcc3 !important; color: #000000 !important; }
 .cash-drawer-beige * { color: #000000 !important; }
+
+/* Dark: faded colorful buttons keep dark text on light bg */
+html.dark button.bg-emerald-100, html.dark button.bg-emerald-100 * { color: #022c22 !important; }
+html.dark button.bg-sky-100, html.dark button.bg-sky-100 * { color: #082f49 !important; }
+html.dark button.bg-amber-100, html.dark button.bg-amber-100 * { color: #451a03 !important; }
+html.dark button.bg-rose-100, html.dark button.bg-rose-100 * { color: #4c0519 !important; }
+html.dark button.bg-violet-100 { background: #ddd6fe !important; }
+html.dark button.bg-violet-100, html.dark button.bg-violet-100 * { color: #2e1065 !important; }
+html.dark svg text { fill: #f4f1e6; }

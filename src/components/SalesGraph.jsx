@@ -1,25 +1,68 @@
 import React, { useEffect, useState } from 'react';
 import { formatRs } from '../utils/format';
 
-function Bar3D({ value, max, color, label, sub }) {
-  const pct = max > 0 ? Math.max(3, (Math.abs(value) / max) * 100) : 3;
+// Apple Watch style ring
+function Ring({ value, max, color, label, size = 110 }) {
+  const pct = max > 0 ? Math.min(1, Math.abs(value) / max) : 0;
+  const r = 42;
+  const c = 2 * Math.PI * r;
   return (
-    <div className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end min-w-0">
-      <span className="text-[11px] font-bold text-slate-700 whitespace-nowrap">
-        {value !== 0 ? formatRs(value) : '0'}
-      </span>
-      <div className="bar3d-wrap">
-        <div
-          className="bar3d sales-bar"
-          style={{ height: `${pct}%`, background: color }}
-          title={`${label}: ${formatRs(value)}`}
+    <div className="flex flex-col items-center gap-1">
+      <svg width={size} height={size} viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r={r} fill="none" stroke="rgba(148,163,184,0.25)" strokeWidth="10" />
+        <circle
+          cx="50" cy="50" r={r} fill="none" stroke={color} strokeWidth="10"
+          strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct)}
+          transform="rotate(-90 50 50)" style={{ transition: 'stroke-dashoffset 0.7s ease' }}
         />
-      </div>
-      <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">{label}</span>
-      {sub ? <span className="text-[10px] text-slate-400 whitespace-nowrap">{sub}</span> : null}
+        <text x="50" y="47" textAnchor="middle" fontSize="12" fontWeight="800" fill="currentColor">
+          {Math.round(pct * 100)}%
+        </text>
+        <text x="50" y="61" textAnchor="middle" fontSize="8" fill="currentColor" opacity="0.7">
+          {formatRs(value)}
+        </text>
+      </svg>
+      <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+        <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: color }} />
+        {label}
+      </span>
     </div>
   );
 }
+
+function Bars({ buckets, field, color, negativeColor }) {
+  const max = Math.max(...buckets.map((b) => Math.abs(b[field])), 1);
+  return (
+    <div className="flex items-end gap-2 h-24">
+      {buckets.map((b) => (
+        <div key={b.bucket} className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0">
+          <span className="text-[10px] font-bold text-slate-600 whitespace-nowrap">
+            {b[field] !== 0 ? formatRs(b[field]) : '0'}
+          </span>
+          <div
+            className="w-full max-w-[36px] rounded-t-md sales-bar"
+            style={{
+              height: `${Math.max(4, (Math.abs(b[field]) / max) * 72)}%`,
+              background: b[field] < 0 && negativeColor ? negativeColor : color,
+            }}
+            title={`${b.label}: ${formatRs(b[field])}`}
+          />
+          <span className="text-[10px] font-semibold text-slate-500 whitespace-nowrap">{b.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const Legend = ({ items }) => (
+  <div className="flex flex-wrap gap-4 mt-2">
+    {items.map(([color, label]) => (
+      <span key={label} className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+        <span className="w-3 h-3 rounded" style={{ background: color }} /> {label}
+      </span>
+    ))}
+  </div>
+);
 
 export default function SalesGraph() {
   const [mode, setMode] = useState('daily');
@@ -29,125 +72,87 @@ export default function SalesGraph() {
   useEffect(() => {
     setError('');
     if (!window.api?.reports?.graphData) {
-      setError('Graph data is not available. Please replace both src and electron folders, then restart the software.');
+      setError('Graph data is not available. Please replace both src and electron folders, then restart.');
       return;
     }
     window.api.reports.graphData(mode)
-      .then((res) => {
-        if (res.ok) setData(res.data);
-        else setError(res.error || 'Could not load graph data.');
-      })
+      .then((res) => { if (res.ok) setData(res.data); else setError(res.error || 'Could not load graph data.'); })
       .catch((e) => setError(e?.message || 'Could not load graph data.'));
   }, [mode]);
 
   const buckets = data?.buckets || [];
   const master = data?.master;
-  const maxSales = Math.max(...buckets.map((b) => b.sales), 1);
-  const maxProfit = Math.max(...buckets.map((b) => Math.abs(b.profit)), 1);
-  const cashTotal = buckets.reduce((a, b) => a + b.cash, 0);
-  const creditTotal = buckets.reduce((a, b) => a + b.credit, 0);
-  const wholesaleTotal = buckets.reduce((a, b) => a + b.wholesale, 0);
-  const retailTotal = buckets.reduce((a, b) => a + b.retail, 0);
-  const splitMax = Math.max(cashTotal, creditTotal, wholesaleTotal, retailTotal, 1);
+  const cash = buckets.reduce((a, b) => a + b.cash, 0);
+  const credit = buckets.reduce((a, b) => a + b.credit, 0);
+  const wholesale = buckets.reduce((a, b) => a + b.wholesale, 0);
+  const retail = buckets.reduce((a, b) => a + b.retail, 0);
+  const saleTotal = cash + credit;
 
   const modeBtn = (m, label) => (
-    <button
-      key={m}
-      type="button"
-      onClick={() => setMode(m)}
+    <button key={m} type="button" onClick={() => setMode(m)}
       className={`px-4 py-2 rounded-xl text-sm font-bold transition ${
-        mode === m
-          ? 'bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-900 shadow-lg shadow-amber-500/30'
-          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-      }`}
-    >
+        mode === m ? 'bg-[#e8dcc3] text-[#3a2f1a] shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+      }`}>
       {label}
     </button>
   );
 
   return (
-    <div className="space-y-5">
-      {/* Master profit / loss */}
+    <div className="space-y-5 text-slate-900">
       {master && (
-        <div className={`premium-card p-5 shadow-sm ${master.inProfit ? 'bg-emerald-50' : 'bg-red-50'}`}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-white premium-card p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-bold text-slate-900">Master Graph — Overall Shop Profit / Loss</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Total sale minus purchase cost of sold items minus returns, from day one.
-              </p>
-            </div>
-            <div className={`text-2xl font-black ${master.inProfit ? 'text-emerald-600' : 'text-red-600'}`}>
-              {master.inProfit ? 'PROFIT ' : 'LOSS '}{formatRs(Math.abs(master.profit))}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 text-center">
-            {[
-              ['Total Sale', master.totalSales],
-              ['Purchase Cost', master.totalCost],
-              ['Returns', master.totalReturns],
-              ['Total Bills', master.bills],
-            ].map(([label, v]) => (
-              <div key={label} className="bg-white rounded-2xl px-3 py-3 shadow-sm">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{label}</div>
-                <div className="font-black text-slate-900">{label === 'Total Bills' ? v : formatRs(v)}</div>
+              <h2 className="text-base font-bold text-slate-900">Overall Shop Profit / Loss</h2>
+              <p className="text-xs text-slate-500 mt-0.5">Total sale minus purchase cost minus returns, from day one.</p>
+              <div className={`text-2xl font-black mt-2 ${master.inProfit ? 'text-emerald-600' : 'text-red-600'}`}>
+                {master.inProfit ? 'PROFIT ' : 'LOSS '}{formatRs(Math.abs(master.profit))}
               </div>
-            ))}
+              <Legend items={[['#2e9e6b', 'Profit'], ['#c0392b', 'Loss / Returns'], ['#d9a441', 'Total Sale']]} />
+            </div>
+            <div className="flex gap-5">
+              <Ring value={master.totalSales} max={Math.max(master.totalSales, 1)} color="#d9a441" label="Total Sale" />
+              <Ring value={Math.abs(master.profit)} max={Math.max(master.totalSales, 1)}
+                color={master.inProfit ? '#2e9e6b' : '#c0392b'} label={master.inProfit ? 'Profit' : 'Loss'} />
+              <Ring value={master.totalCost} max={Math.max(master.totalSales, 1)} color="#5b6b8c" label="Purchase Cost" />
+            </div>
           </div>
         </div>
       )}
 
-      {/* Sales + profit graphs */}
       <div className="bg-white premium-card p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-1">
-          <h2 className="text-base font-bold text-slate-900">Sale &amp; Profit Graph</h2>
-          <div className="flex gap-2">
-            {modeBtn('daily', 'Daily')}
-            {modeBtn('weekly', 'Weekly')}
-            {modeBtn('monthly', 'Monthly')}
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <h2 className="text-base font-bold text-slate-900">Sale &amp; Profit</h2>
+          <div className="flex gap-2">{modeBtn('daily', 'Daily')}{modeBtn('weekly', 'Weekly')}{modeBtn('monthly', 'Monthly')}</div>
         </div>
-        <div className="gold-line w-24 mb-4" />
         {error ? (
-          <p className="text-sm text-red-600 py-8 text-center font-semibold">{error}</p>
+          <p className="text-sm text-red-600 py-6 text-center font-semibold">{error}</p>
         ) : buckets.length === 0 ? (
-          <p className="text-sm text-slate-500 py-8 text-center">No sales yet. Graphs will appear after the first bill.</p>
+          <p className="text-sm text-slate-500 py-6 text-center">No sales yet. Graphs will appear after the first bill.</p>
         ) : (
           <>
-            <div className="flex items-end gap-3 h-44">
-              {buckets.map((b) => (
-                <Bar3D key={b.bucket} value={b.sales} max={maxSales}
-                  color="#d9a441" label={b.label} sub={`${b.bills} bills`} />
-              ))}
-            </div>
-            <h3 className="text-sm font-bold text-slate-800 mt-6 mb-2">Profit (green) / Loss (red)</h3>
-            <div className="flex items-end gap-3 h-32">
-              {buckets.map((b) => (
-                <Bar3D key={b.bucket} value={b.profit} max={maxProfit}
-                  color={b.profit >= 0
-                    ? '#2e9e6b'
-                    : '#c0392b'}
-                  label={b.label} />
-              ))}
-            </div>
+            <Bars buckets={buckets} field="sales" color="#d9a441" />
+            <Legend items={[['#d9a441', 'Sale amount']]} />
+            <h3 className="text-sm font-bold text-slate-800 mt-5 mb-2">Profit / Loss</h3>
+            <Bars buckets={buckets} field="profit" color="#2e9e6b" negativeColor="#c0392b" />
+            <Legend items={[['#2e9e6b', 'Profit'], ['#c0392b', 'Loss']]} />
           </>
         )}
       </div>
 
-      {/* Cash vs credit, wholesale vs retail, top items */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="bg-white premium-card p-5 shadow-sm">
-          <h3 className="text-sm font-bold text-slate-900 mb-3">Cash vs Credit Sale</h3>
-          <div className="flex items-end gap-4 h-32">
-            <Bar3D value={cashTotal} max={splitMax} color="#2f5aa8" label="Cash" />
-            <Bar3D value={creditTotal} max={splitMax} color="#d9a441" label="Credit" />
+          <h3 className="text-sm font-bold text-slate-900 mb-3">Cash vs Credit</h3>
+          <div className="flex justify-center gap-6">
+            <Ring value={cash} max={Math.max(saleTotal, 1)} color="#2f5aa8" label="Cash Sale" size={96} />
+            <Ring value={credit} max={Math.max(saleTotal, 1)} color="#d97706" label="Credit Sale" size={96} />
           </div>
         </div>
         <div className="bg-white premium-card p-5 shadow-sm">
           <h3 className="text-sm font-bold text-slate-900 mb-3">Wholesale vs Retail</h3>
-          <div className="flex items-end gap-4 h-32">
-            <Bar3D value={wholesaleTotal} max={splitMax} color="#5b6b8c" label="Wholesale" />
-            <Bar3D value={retailTotal} max={splitMax} color="#8c7a5b" label="Retail" />
+          <div className="flex justify-center gap-6">
+            <Ring value={wholesale} max={Math.max(saleTotal, 1)} color="#5b6b8c" label="Wholesale" size={96} />
+            <Ring value={retail} max={Math.max(saleTotal, 1)} color="#8c7a5b" label="Retail" size={96} />
           </div>
         </div>
         <div className="bg-white premium-card p-5 shadow-sm">
