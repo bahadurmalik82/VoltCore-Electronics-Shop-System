@@ -1,5 +1,6 @@
 import React from 'react';
 import { logoWhite } from '../assets/logo.js';
+import ThemeToggle from './ThemeToggle';
 import {
   LayoutDashboard,
   Package,
@@ -100,6 +101,7 @@ export default function Sidebar({ currentPage, onNavigate, role, shopName, onLoc
           </div>
         </div>
 
+        <ThemeToggle />
         <button
           type="button"
           onClick={onLock}

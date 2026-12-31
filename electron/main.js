@@ -209,6 +209,14 @@ function registerIpcHandlers() {
     requireOwner();
     return extrasDb.getStockHealth(days);
   });
+  handleIpc('customers:overdue', (days) => {
+    requireOwner();
+    return extrasDb.getOverdueCustomers(days || 30);
+  });
+  handleIpc('customers:history', (customerId) => {
+    requireAuth();
+    return extrasDb.getCustomerHistory(customerId);
+  });
   handleIpc('reports:dailyClosing', (date) => {
     requireOwner();
     return extrasDb.getDailyClosing(date);

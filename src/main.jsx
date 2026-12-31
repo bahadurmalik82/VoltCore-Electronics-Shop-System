@@ -5,6 +5,7 @@ import './index.css';
 import { installBrowserPreview } from './browserPreview.js';
 
 installBrowserPreview();
+try { if (localStorage.getItem('shop-theme') === 'dark') document.documentElement.classList.add('dark'); } catch (_) {}
 
 class ErrorBoundary extends React.Component {
   constructor(props) {

@@ -300,8 +300,44 @@ function setOldModel({ itemId, isOldModel }, role) {
   return { itemId, isOldModel: Boolean(isOldModel) };
 }
 
+/* ---------- 7. Udhaar reminders (30+ days) ---------- */
+function getOverdueCustomers(minDays = 30) {
+  const db = getDb();
+  const rows = toPlainAll(db.prepare(`
+    SELECT c.id, c.name, c.phone, c.current_balance,
+      MAX(COALESCE((SELECT MAX(created_at) FROM payments WHERE customer_id=c.id),''),
+          COALESCE((SELECT MAX(created_at) FROM bills WHERE customer_id=c.id AND status='ACTIVE'),'')) AS last_activity,
+      c.created_at
+    FROM customers c WHERE c.is_active=1 AND c.current_balance > 0
+    ORDER BY c.current_balance DESC`).all());
+  const now = Date.now();
+  return rows.map(r => {
+    const last = r.last_activity || r.created_at;
+    const days = Math.floor((now - new Date(String(last).replace(' ','T')).getTime()) / 86400000);
+    return { ...r, last_activity: last, days_since: isNaN(days) ? 0 : days, overdue: days >= minDays };
+  }).filter(r => r.overdue);
+}
+
+/* ---------- 10. Customer purchase history ---------- */
+function getCustomerHistory(customerId) {
+  const db = getDb();
+  const customer = toPlain(db.prepare('SELECT id,name,phone,current_balance FROM customers WHERE id=?').get(customerId));
+  if (!customer) throw new Error('Customer not found.');
+  const bills = toPlainAll(db.prepare(`
+    SELECT id, bill_number, bill_type, payment_type, grand_total, amount_received, created_at
+    FROM bills WHERE customer_id=? AND status='ACTIVE' ORDER BY created_at DESC LIMIT 100`).all(customerId));
+  const items = toPlainAll(db.prepare(`
+    SELECT bi.item_name_snapshot AS name, SUM(bi.quantity) AS total_qty, SUM(bi.line_total) AS total_amount, COUNT(*) AS times
+    FROM bill_items bi JOIN bills b ON b.id=bi.bill_id
+    WHERE b.customer_id=? AND b.status='ACTIVE'
+    GROUP BY bi.item_name_snapshot ORDER BY total_amount DESC LIMIT 50`).all(customerId));
+  const totalSpent = bills.reduce((a,b)=>a+(b.grand_total||0),0);
+  return { customer, bills, items, totalSpent, billCount: bills.length };
+}
+
 module.exports = {
   getStockHealth, getSupplierLedger, addSupplierEntry, setSupplierOpeningBalance,
   getDailyClosing, processReturn, getBillReturns,
   parseRateFile, applyRateUpdate, parsePaymentsFile, bulkImportPayments, setOldModel,
+  getOverdueCustomers, getCustomerHistory,
 };

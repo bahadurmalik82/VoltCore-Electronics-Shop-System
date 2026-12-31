@@ -75,6 +75,8 @@ const specific = {
     get: () => ok({ totalSale: 0, totalProfit: 0, billsCount: 0, wholesaleSale: 0, retailSale: 0, cashSale: 0, creditSale: 0, paymentsReceived: 0, cancelledBills: 0, dailySales: [], bestSellers: [], bills: [], pendingCredit: [], stockReport: [] }),
     dailyClosing: () => ok({}),
     stockHealth: () => ok({ totalCostValue: 0, totalRetailValue: 0, deadStock: [], oldModels: [] }),
+    overdueCustomers: () => ok([{ id: 1, name: 'Ali Ahmed', phone: '0300 1234567', current_balance: 10000, days_since: 45 }]),
+    customerHistory: () => ok({ customer: customers[0], bills: [], items: [{ name: 'Wire 2.5mm', total_qty: 50, total_amount: 8500 }], totalSpent: 8500, billCount: 1 }),
   },
   stock: { listEntries: () => ok([]), getValueSummary: () => ok({ totalValue: 0, totalItems: 0 }) },
   returns: { forBill: () => ok([]) },

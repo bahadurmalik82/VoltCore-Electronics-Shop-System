@@ -318,3 +318,46 @@ button:active { transform: scale(0.98); }
   .landing-v4 .landing-note { font-size: 15px; line-height: 1.55; }
   .landing-v4-enter { padding: 15px; font-size: 20px; }
 }
+
+/* ===== Premium dark mode (navy + gold, not plain black) ===== */
+html.dark body { background: #0b1220; }
+html.dark .bg-white { background-color: #141e33 !important; }
+html.dark .bg-slate-50, html.dark .bg-slate-100 { background-color: #0f1830 !important; }
+html.dark .bg-slate-200 { background-color: #1c2947 !important; }
+html.dark .text-slate-900, html.dark .text-slate-800 { color: #f4f1e6 !important; }
+html.dark .text-slate-700, html.dark .text-slate-600 { color: #d7dcea !important; }
+html.dark .text-slate-500, html.dark .text-slate-400 { color: #9fb0cc !important; }
+html.dark .border-slate-200, html.dark .border-slate-100, html.dark .border { border-color: rgba(252,211,77,0.16) !important; }
+html.dark input, html.dark select, html.dark textarea {
+  background-color: #0f1830 !important; color: #f4f1e6 !important;
+  border-color: rgba(252,211,77,0.28) !important;
+}
+html.dark input::placeholder, html.dark textarea::placeholder { color: #7e90b5 !important; }
+html.dark table thead { background-color: #0f1830 !important; }
+html.dark table tbody tr:hover { background-color: rgba(252,211,77,0.06) !important; }
+html.dark .bg-amber-50 { background-color: rgba(245,158,11,0.14) !important; }
+html.dark .bg-red-50 { background-color: rgba(220,38,38,0.16) !important; }
+html.dark .bg-emerald-50, html.dark .bg-green-50 { background-color: rgba(16,185,129,0.14) !important; }
+html.dark .bg-blue-50 { background-color: rgba(59,130,246,0.14) !important; }
+html.dark .text-amber-800, html.dark .text-amber-700 { color: #fcd34d !important; }
+html.dark .text-red-800, html.dark .text-red-700, html.dark .text-red-600 { color: #fca5a5 !important; }
+html.dark .text-emerald-700, html.dark .text-green-700 { color: #6ee7b7 !important; }
+html.dark img { filter: none; }
+html.dark .shadow, html.dark .shadow-lg, html.dark .shadow-xl { box-shadow: 0 18px 40px rgba(0,0,0,0.45) !important; }
+
+/* Consistent premium touches, simple and professional */
+.premium-card { border-radius: 20px; border: 1px solid rgba(217,164,65,0.25); }
+.gold-line { height: 3px; border-radius: 99px; background: linear-gradient(90deg, #d9a441, #f6d488, transparent); }
+
+/* Smooth page + success animations */
+@keyframes page-slide-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.page-enter { animation: page-slide-in 0.35s ease both; }
+@keyframes success-pop { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.15); } 100% { transform: scale(1); opacity: 1; } }
+.success-pop { animation: success-pop 0.45s cubic-bezier(0.22,1,0.36,1) both; }
+@keyframes bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.sales-bar { transform-origin: bottom; animation: bar-grow 0.6s ease both; }
+button { transition: transform 0.15s ease, filter 0.15s ease; }
+button:active:not(:disabled) { transform: scale(0.98); }
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .success-pop, .sales-bar { animation: none; }
+}

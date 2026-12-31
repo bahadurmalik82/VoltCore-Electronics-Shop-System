@@ -13,6 +13,7 @@ import {
   Package,
 } from 'lucide-react';
 import { formatRs, formatQty } from '../utils/format';
+import SalesGraph from '../components/SalesGraph';
 
 export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddStock, onOpenLowStock, onShowToast }) {
   const isOwner = role === 'OWNER';
@@ -98,6 +99,8 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
           {error}
         </div>
       )}
+
+      {isOwner && <SalesGraph />}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">

@@ -33,6 +33,21 @@ export default function CustomersPage({ role, onShowToast }) {
   const [importPreview, setImportPreview] = useState(null);
   const [saving, setSaving] = useState(false);
   const [payPinOpen, setPayPinOpen] = useState(false);
+  const [overdue, setOverdue] = useState([]);
+  const [history, setHistory] = useState(null);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    window.api.reports.overdueCustomers(30)
+      .then((res) => { if (res.ok) setOverdue(res.data || []); })
+      .catch(() => {});
+  }, [isOwner, customers]);
+
+  const openHistory = async (c) => {
+    const res = await window.api.reports.customerHistory(c.id);
+    if (!res.ok) toast('error', res.error || 'Could not load history.');
+    else setHistory(res.data);
+  };
 
   const toast = useCallback((type, message) => onShowToast?.({ type, message }), [onShowToast]);
 
@@ -167,6 +182,27 @@ export default function CustomersPage({ role, onShowToast }) {
       </div>
       )}
 
+      {isOwner && overdue.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-6">
+          <h2 className="font-bold text-amber-800 mb-1">Udhaar Reminders — 30+ days pending ({overdue.length})</h2>
+          <p className="text-sm text-amber-700 mb-3">These customers have not paid for more than 30 days. Send a WhatsApp reminder.</p>
+          <div className="space-y-2">
+            {overdue.map((c) => (
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-xl px-4 py-3">
+                <div>
+                  <span className="font-bold text-slate-900">{c.name}</span>
+                  <span className="text-sm text-slate-500"> • {c.days_since} days • </span>
+                  <span className="font-bold text-red-600">{formatRs(c.current_balance)}</span>
+                </div>
+                <button onClick={() => sendWhatsApp(c)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold text-sm">
+                  <MessageCircle className="w-4 h-4" /> WhatsApp Reminder
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-4 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[240px]">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -210,6 +246,7 @@ export default function CustomersPage({ role, onShowToast }) {
                   <td className="px-5 py-3.5">
                     <div className="flex justify-end gap-1.5">
                       <button onClick={() => openLedger(c)} title="View ledger" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 font-semibold text-xs hover:bg-blue-100"><BookOpen className="w-3.5 h-3.5" /> Ledger</button>
+                      <button onClick={() => openHistory(c)} title="Purchase history" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 font-semibold text-xs hover:bg-amber-100">History</button>
                       <button onClick={() => openPayment(c)} title="Take payment" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 font-semibold text-xs hover:bg-emerald-100"><HandCoins className="w-3.5 h-3.5" /> Payment</button>
                       {isOwner && <button onClick={() => sendWhatsApp(c)} title="WhatsApp reminder" className="p-1.5 rounded-lg bg-green-50 text-green-700 hover:bg-green-100"><MessageCircle className="w-4 h-4" /></button>}
                       {isOwner && <button onClick={() => openEdit(c)} title="Edit" className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"><Pencil className="w-4 h-4" /></button>}
@@ -236,6 +273,40 @@ export default function CustomersPage({ role, onShowToast }) {
             <button onClick={saveCustomer} disabled={saving} className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm">{saving ? 'Saving...' : editing ? 'Save Changes' : 'Add Customer'}</button>
           </div>
         </div>
+      </Modal>
+
+      {/* Purchase history */}
+      <Modal isOpen={!!history} onClose={() => setHistory(null)} title={history ? `${history.customer.name} — Purchase History` : ''} subtitle={history ? `${history.billCount} bills • Total purchased ${formatRs(history.totalSpent)} • Pending ${formatRs(history.customer.current_balance)}` : ''} maxWidth="max-w-3xl">
+        {history && (
+          <div className="space-y-5">
+            <div>
+              <h3 className="font-bold text-slate-900 mb-2">Most Purchased Items</h3>
+              {history.items.length === 0 ? <p className="text-sm text-slate-500">No purchases yet.</p> : (
+                <div className="space-y-1.5">
+                  {history.items.map((i) => (
+                    <div key={i.name} className="flex justify-between text-sm bg-slate-50 rounded-lg px-3 py-2">
+                      <span className="font-semibold text-slate-800">{i.name}</span>
+                      <span className="text-slate-600">{i.total_qty} pcs • {formatRs(i.total_amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 mb-2">All Bills</h3>
+              {history.bills.length === 0 ? <p className="text-sm text-slate-500">No bills yet.</p> : (
+                <div className="space-y-1.5 max-h-72 overflow-y-auto">
+                  {history.bills.map((b) => (
+                    <div key={b.id} className="flex justify-between text-sm bg-slate-50 rounded-lg px-3 py-2">
+                      <span className="font-semibold text-slate-800">{b.bill_number} <span className="text-slate-400 font-normal">{String(b.created_at).slice(0, 10)}</span></span>
+                      <span className="text-slate-600">{b.bill_type} • {b.payment_type} • <b>{formatRs(b.grand_total)}</b></span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </Modal>
 
       {/* Ledger */}
