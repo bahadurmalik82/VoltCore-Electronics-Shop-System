@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld('api', {
     stockHealth: (days) => ipcRenderer.invoke('reports:stockHealth', days),
     overdueCustomers: (days) => ipcRenderer.invoke('customers:overdue', days),
     customerHistory: (id) => ipcRenderer.invoke('customers:history', id),
+    graphData: (mode) => ipcRenderer.invoke('reports:graphData', mode),
     dailyClosing: (date) => ipcRenderer.invoke('reports:dailyClosing', date),
   },
   returns: {

@@ -111,6 +111,11 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
           <div className="sm:col-span-2"><label className={labelCls}>Bill Footer Message</label>
             <input value={form.billFooter} onChange={(e) => setForm({ ...form, billFooter: e.target.value })} className={inputCls} /></div>
         </div>
+        <div className="flex justify-end mt-5">
+          <button onClick={save} disabled={saving} className="flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 disabled:opacity-50 text-slate-900 font-black shadow-lg shadow-amber-500/30">
+            <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Shop Details'}
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-3xl border border-slate-200 p-6 mb-5 shadow-sm">

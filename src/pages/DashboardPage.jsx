@@ -100,8 +100,6 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
         </div>
       )}
 
-      {isOwner && <SalesGraph />}
-
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
@@ -370,6 +368,7 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
           </div>
         )}
       </div>
+      {isOwner && <SalesGraph />}
     </div>
   );
 }

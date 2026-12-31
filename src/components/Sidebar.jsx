@@ -105,7 +105,7 @@ export default function Sidebar({ currentPage, onNavigate, role, shopName, onLoc
         <button
           type="button"
           onClick={onLock}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-red-600 text-slate-200 hover:text-white font-semibold text-sm transition"
+          className="theme-toggle-anim w-full flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-red-500/30 to-rose-500/20 hover:from-red-500 hover:to-rose-500 border border-red-300/40 text-red-100 hover:text-white font-bold text-sm shadow-lg shadow-black/30"
         >
           <Lock className="w-4 h-4" />
           Lock Screen

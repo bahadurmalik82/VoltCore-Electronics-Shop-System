@@ -217,6 +217,10 @@ function registerIpcHandlers() {
     requireAuth();
     return extrasDb.getCustomerHistory(customerId);
   });
+  handleIpc('reports:graphData', (mode) => {
+    requireOwner();
+    return extrasDb.getGraphData(mode || 'daily');
+  });
   handleIpc('reports:dailyClosing', (date) => {
     requireOwner();
     return extrasDb.getDailyClosing(date);

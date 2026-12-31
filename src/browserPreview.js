@@ -76,6 +76,7 @@ const specific = {
     dailyClosing: () => ok({}),
     stockHealth: () => ok({ totalCostValue: 0, totalRetailValue: 0, deadStock: [], oldModels: [] }),
     overdueCustomers: () => ok([{ id: 1, name: 'Ali Ahmed', phone: '0300 1234567', current_balance: 10000, days_since: 45 }]),
+    graphData: () => ok({ mode: 'daily', buckets: [{ bucket: 'Today', label: 'Today', sales: 45000, bills: 12, cash: 30000, credit: 15000, wholesale: 28000, retail: 17000, cost: 32000, profit: 13000 }], cumulative: [], topItems: [{ name: 'Wire 2.5mm', qty: 50, amount: 8500 }], master: { totalSales: 45000, totalCost: 32000, totalReturns: 0, bills: 12, profit: 13000, inProfit: true } }),
     customerHistory: () => ok({ customer: customers[0], bills: [], items: [{ name: 'Wire 2.5mm', total_qty: 50, total_amount: 8500 }], totalSpent: 8500, billCount: 1 }),
   },
   stock: { listEntries: () => ok([]), getValueSummary: () => ok({ totalValue: 0, totalItems: 0 }) },

@@ -335,9 +335,81 @@ function getCustomerHistory(customerId) {
   return { customer, bills, items, totalSpent, billCount: bills.length };
 }
 
+/* ---------- Dashboard graphs + master profit/loss ---------- */
+function getGraphData(mode = 'daily') {
+  const db = getDb();
+  const conf = {
+    daily:   { buckets: 7,  fmt: '%Y-%m-%d', step: '-1 day',   label: (d) => d },
+    weekly:  { buckets: 8,  fmt: '%Y-%W',    step: '-7 days',  label: (d) => 'Week ' + d.slice(5) },
+    monthly: { buckets: 6,  fmt: '%Y-%m',    step: '-1 month', label: (d) => d },
+  }[mode] || { buckets: 7, fmt: '%Y-%m-%d', step: '-1 day', label: (d) => d };
+
+  const rows = toPlainAll(db.prepare(`
+    SELECT strftime('${conf.fmt}', b.created_at) AS bucket,
+      COALESCE(SUM(b.grand_total),0) AS sales,
+      COALESCE(SUM(bi.quantity * bi.purchase_rate_snapshot),0) AS cost,
+      COUNT(DISTINCT b.id) AS bills,
+      COALESCE(SUM(CASE WHEN b.payment_type='CASH' THEN b.grand_total ELSE 0 END),0) AS cash_sales,
+      COALESCE(SUM(CASE WHEN b.payment_type='UDHAAR' THEN b.grand_total ELSE 0 END),0) AS credit_sales,
+      COALESCE(SUM(CASE WHEN b.bill_type='WHOLESALE' THEN b.grand_total ELSE 0 END),0) AS wholesale_sales,
+      COALESCE(SUM(CASE WHEN b.bill_type='RETAIL' THEN b.grand_total ELSE 0 END),0) AS retail_sales
+    FROM bills b LEFT JOIN bill_items bi ON bi.bill_id = b.id
+    WHERE b.status='ACTIVE'
+    GROUP BY bucket ORDER BY bucket ASC`).all())
+    .map(r => ({ ...r, profit: (r.sales||0) - (r.cost||0) }));
+
+  // NOTE: sales is summed per bill-item row join; correct it with a bills-only query
+  const salesRows = toPlainAll(db.prepare(`
+    SELECT strftime('${conf.fmt}', created_at) AS bucket,
+      COALESCE(SUM(grand_total),0) AS sales, COUNT(*) AS bills,
+      COALESCE(SUM(CASE WHEN payment_type='CASH' THEN grand_total ELSE 0 END),0) AS cash_sales,
+      COALESCE(SUM(CASE WHEN payment_type='UDHAAR' THEN grand_total ELSE 0 END),0) AS credit_sales,
+      COALESCE(SUM(CASE WHEN bill_type='WHOLESALE' THEN grand_total ELSE 0 END),0) AS wholesale_sales,
+      COALESCE(SUM(CASE WHEN bill_type='RETAIL' THEN grand_total ELSE 0 END),0) AS retail_sales
+    FROM bills WHERE status='ACTIVE' GROUP BY bucket`).all());
+  const costMap = {};
+  rows.forEach(r => { costMap[r.bucket] = r.cost || 0; });
+  const buckets = salesRows.map(r => ({
+    bucket: r.bucket, label: conf.label(r.bucket), sales: r.sales, bills: r.bills,
+    cash: r.cash_sales, credit: r.credit_sales,
+    wholesale: r.wholesale_sales, retail: r.retail_sales,
+    cost: costMap[r.bucket] || 0,
+    profit: (r.sales || 0) - (costMap[r.bucket] || 0),
+  })).slice(-conf.buckets);
+
+  // Master profit/loss: all-time
+  const totals = toPlain(db.prepare(`
+    SELECT COALESCE(SUM(grand_total),0) AS sales, COUNT(*) AS bills
+    FROM bills WHERE status='ACTIVE'`).get());
+  const costTotal = toPlain(db.prepare(`
+    SELECT COALESCE(SUM(bi.quantity * bi.purchase_rate_snapshot),0) AS cost
+    FROM bill_items bi JOIN bills b ON b.id=bi.bill_id WHERE b.status='ACTIVE'`).get());
+  const returnsTotal = toPlain(db.prepare(
+    `SELECT COALESCE(SUM(refund_amount),0) AS amount FROM returns`).get());
+  const masterProfit = (totals.sales || 0) - (costTotal.cost || 0) - (returnsTotal.amount || 0);
+
+  // Cumulative profit per bucket for master graph
+  let running = 0;
+  const cumulative = buckets.map(b => { running += b.profit; return { label: b.label, cumulativeProfit: running }; });
+
+  const topItems = toPlainAll(db.prepare(`
+    SELECT bi.item_name_snapshot AS name, SUM(bi.quantity) AS qty, SUM(bi.line_total) AS amount
+    FROM bill_items bi JOIN bills b ON b.id=bi.bill_id WHERE b.status='ACTIVE'
+    GROUP BY bi.item_name_snapshot ORDER BY amount DESC LIMIT 5`).all());
+
+  return {
+    mode, buckets, cumulative, topItems,
+    master: {
+      totalSales: totals.sales || 0, totalCost: costTotal.cost || 0,
+      totalReturns: returnsTotal.amount || 0, bills: totals.bills || 0,
+      profit: masterProfit, inProfit: masterProfit >= 0,
+    },
+  };
+}
+
 module.exports = {
   getStockHealth, getSupplierLedger, addSupplierEntry, setSupplierOpeningBalance,
   getDailyClosing, processReturn, getBillReturns,
   parseRateFile, applyRateUpdate, parsePaymentsFile, bulkImportPayments, setOldModel,
-  getOverdueCustomers, getCustomerHistory,
+  getOverdueCustomers, getCustomerHistory, getGraphData,
 };
