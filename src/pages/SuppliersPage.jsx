@@ -82,13 +82,13 @@ export default function SuppliersPage({ role, onShowToast }) {
           <p className="text-sm text-slate-500 mt-1">People and companies you buy stock from. Add one by one, or upload one Excel/CSV file for all.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={async () => { const r = await window.api.suppliers.exportPdf(); if (r.ok && !r.data.canceled) toast('success', 'Suppliers PDF saved.'); else if (!r.ok) toast('error', r.error || 'Export failed.'); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50">
+          <button onClick={async () => { const r = await window.api.suppliers.exportPdf(); if (r.ok && !r.data.canceled) toast('success', 'Suppliers PDF saved.'); else if (!r.ok) toast('error', r.error || 'Export failed.'); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200 font-semibold text-sm">
             <FileDown className="w-4 h-4" /> Export PDF List
           </button>
-          <button onClick={saveSample} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50">
+          <button onClick={saveSample} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-100 text-emerald-900 border-emerald-300 hover:bg-emerald-200 font-semibold text-sm">
             <FileDown className="w-4 h-4" /> Sample File
           </button>
-          <button onClick={pickFile} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50">
+          <button onClick={pickFile} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-100 text-sky-900 border-sky-300 hover:bg-sky-200 font-semibold text-sm">
             <Upload className="w-4 h-4" /> Bulk Import
           </button>
           <button onClick={() => { setEditing(null); setForm(emptyForm); setFormOpen(true); }}

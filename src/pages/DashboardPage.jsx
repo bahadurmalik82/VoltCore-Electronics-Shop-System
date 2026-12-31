@@ -74,7 +74,12 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
         <div>
           <h1 className="text-3xl font-bold text-slate-900">Dashboard</h1>
           <p className="text-slate-500 mt-0.5 text-sm">
-            {shopInfo?.shopName || 'Shop Name'} • Overview for{' '}
+            {shopInfo?.shopName || 'Shop Name'}
+            {(shopInfo?.shopPhones?.length ? shopInfo.shopPhones : [shopInfo?.shopPhone]).filter(Boolean).length > 0 && (
+              <> • {(shopInfo.shopPhones?.length ? shopInfo.shopPhones : [shopInfo.shopPhone]).filter(Boolean).join(' / ')}</>
+            )}
+            {shopInfo?.shopEmail ? <> • {shopInfo.shopEmail}</> : <> • malikyasir123@gmail.com</>}
+            {' '}• Overview for{' '}
             {new Date().toLocaleDateString('en-GB', {
               weekday: 'long',
               day: '2-digit',

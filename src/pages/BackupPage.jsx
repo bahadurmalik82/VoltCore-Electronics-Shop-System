@@ -76,7 +76,7 @@ export default function BackupPage({ onShowToast, onRestored }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <button onClick={createNow} disabled={busy} className="flex items-center justify-center gap-2 px-5 py-4 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold">
-          <Save className="w-5 h-5" /> Abhi Backup Banao
+          <Save className="w-5 h-5" /> Create Backup Now
         </button>
         <button onClick={copyToUsb} disabled={busy} className="flex items-center justify-center gap-2 px-5 py-4 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold">
           <Usb className="w-5 h-5" /> Copy to USB / Folder
@@ -90,7 +90,7 @@ export default function BackupPage({ onShowToast, onRestored }) {
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
           <h2 className="font-bold text-slate-900">Saved Backups ({data.backups.length})</h2>
           <button onClick={() => window.api.backup.openFolder()} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-xs text-slate-700">
-            <FolderOpen className="w-3.5 h-3.5" /> Folder Kholo
+            <FolderOpen className="w-3.5 h-3.5" /> Open Folder
           </button>
         </div>
         {loading ? <p className="p-8 text-center text-sm text-slate-400">Loading...</p>

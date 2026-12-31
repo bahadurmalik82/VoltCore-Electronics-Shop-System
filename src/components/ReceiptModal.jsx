@@ -54,13 +54,15 @@ export default function ReceiptModal({ bill, role, onClose, onShowToast }) {
 
         {/* 80mm Paper Preview */}
         <div className="p-5 overflow-y-auto bg-slate-100 flex justify-center">
-          <div className="w-[302px] bg-white shadow-md border border-slate-200 p-4 text-slate-900 text-[11px] leading-snug font-sans">
+          <div className="receipt-paper w-[302px] bg-white shadow-md border border-slate-200 p-4 text-slate-900 text-[11px] leading-snug font-sans">
             <div className="text-center">
-              {bill.shop?.receiptShowLogo !== false && (
-                <div className="text-left mb-1"><img src={logo} alt="M. Yasir Electronics" className="w-[150px] h-auto" /></div>
-              )}
-              <div className="text-base font-extrabold uppercase tracking-wide">
-                {bill.shop?.shopName || 'Shop Name'}
+              <div className="flex items-center gap-2 text-left">
+                {bill.shop?.receiptShowLogo !== false && (
+                  <img src={logo} alt="M. Yasir Electronics" className="w-[72px] h-auto shrink-0" />
+                )}
+                <div className="text-[13px] font-extrabold uppercase tracking-wide leading-tight">
+                  {bill.shop?.shopName || 'Shop Name'}
+                </div>
               </div>
               {bill.shop?.shopAddress && (
                 <div className="text-[10.5px] text-slate-700 mt-0.5">{bill.shop.shopAddress}</div>
@@ -68,6 +70,9 @@ export default function ReceiptModal({ bill, role, onClose, onShowToast }) {
               {(bill.shop?.shopPhones?.length ? bill.shop.shopPhones : [bill.shop?.shopPhone]).filter(Boolean).map((ph) => (
                 <div key={ph} className="text-[10.5px] text-slate-700">Tel: {ph}</div>
               ))}
+              {bill.shop?.shopEmail && (
+                <div className="text-[10.5px] text-slate-700">Email: {bill.shop.shopEmail}</div>
+              )}
               <div className="inline-block border-2 border-slate-900 px-3 py-0.5 text-xs font-extrabold tracking-widest mt-2">
                 {bill.bill_type} BILL
               </div>
@@ -166,7 +171,7 @@ export default function ReceiptModal({ bill, role, onClose, onShowToast }) {
         <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-200 bg-white rounded-b-2xl">
           {!isCancelled && (
             <button type="button" onClick={() => setReturnOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold text-sm transition">
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-sm transition">
               <RotateCcw className="w-4 h-4" /> Return Items
             </button>
           )}
@@ -178,7 +183,7 @@ export default function ReceiptModal({ bill, role, onClose, onShowToast }) {
                 const msg = `*${bill.shop?.shopName || 'Malik Yasir Electronics'}*\nBill ${bill.bill_number} (${bill.bill_type})\n${lines}\n*Total: ${formatRs(bill.grand_total)}*\nReceived: ${formatRs(bill.amount_received)}\nThank you for shopping with us!`;
                 window.open(`https://wa.me/${digits}?text=${encodeURIComponent(msg)}`, '_blank');
               }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition">
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 font-bold text-sm transition">
               <MessageCircle className="w-4 h-4" /> WhatsApp Bill
             </button>
           )}

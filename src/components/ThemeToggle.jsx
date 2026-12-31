@@ -10,27 +10,39 @@ export function applySavedTheme() {
 }
 
 export default function ThemeToggle() {
-  const [dark, setDark] = useState(() =>
-    typeof document !== 'undefined' && document.documentElement.classList.contains('dark'));
+  const [dark, setDark] = useState(false);
 
-  useEffect(() => { applySavedTheme(); setDark(document.documentElement.classList.contains('dark')); }, []);
+  useEffect(() => {
+    applySavedTheme();
+    setDark(document.documentElement.classList.contains('dark'));
+  }, []);
 
-  const toggle = () => {
-    const next = !dark;
+  const setTheme = (next) => {
     setDark(next);
     document.documentElement.classList.toggle('dark', next);
     try { localStorage.setItem('shop-theme', next ? 'dark' : 'light'); } catch (_) {}
   };
 
   return (
-    <button
-      type="button"
-      onClick={toggle}
-      className="theme-toggle-anim w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-amber-100 bg-gradient-to-r from-amber-500/25 via-white/5 to-blue-500/25 border border-amber-300/40 shadow-lg shadow-black/30"
-      title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-    >
-      {dark ? <Sun className="w-5 h-5 text-amber-300" /> : <Moon className="w-5 h-5 text-amber-300" />}
-      {dark ? 'Light Mode' : 'Dark Mode'}
-    </button>
+    <div className="flex items-center rounded-2xl border border-amber-300/40 bg-white/5 p-1 shadow-lg shadow-black/30">
+      <button
+        type="button"
+        onClick={() => setTheme(false)}
+        className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl text-xs font-bold transition-all duration-300 ${
+          !dark ? 'bg-[#e8dcc3] text-[#3a2f1a] shadow' : 'text-slate-300 hover:text-white'
+        }`}
+      >
+        <Sun className="w-4 h-4" /> Light
+      </button>
+      <button
+        type="button"
+        onClick={() => setTheme(true)}
+        className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl text-xs font-bold transition-all duration-300 ${
+          dark ? 'bg-[#16203a] text-amber-200 shadow border border-amber-300/40' : 'text-slate-300 hover:text-white'
+        }`}
+      >
+        <Moon className="w-4 h-4" /> Dark
+      </button>
+    </div>
   );
 }

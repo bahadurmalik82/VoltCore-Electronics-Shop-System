@@ -169,10 +169,13 @@ function buildThermalReceiptHtml(bill) {
 </head>
 <body>
   <div class="center">
-    ${bill.shop.receiptShowLogo !== false && logoDataUri ? `<div style="text-align:left"><img src="${logoDataUri}" style="width:38mm;max-width:70%;filter:grayscale(1) contrast(1.4)" /></div>` : ''}
-    <div class="shop-name">${escapeHtml(bill.shop.shopName)}</div>
+    <table style="width:100%;border-collapse:collapse"><tr>
+      ${bill.shop.receiptShowLogo !== false && logoDataUri ? `<td style="width:20mm;vertical-align:middle;text-align:left"><img src="${logoDataUri}" style="width:19mm;filter:grayscale(1) contrast(1.4)" /></td>` : ''}
+      <td style="vertical-align:middle;text-align:left"><div class="shop-name" style="text-align:left">${escapeHtml(bill.shop.shopName)}</div></td>
+    </tr></table>
     ${bill.shop.shopAddress ? `<div class="shop-meta">${escapeHtml(bill.shop.shopAddress)}</div>` : ''}
     ${(bill.shop.shopPhones?.length ? bill.shop.shopPhones : [bill.shop.shopPhone]).filter(Boolean).map((ph) => `<div class="shop-meta">Tel: ${escapeHtml(ph)}</div>`).join('')}
+    ${bill.shop.shopEmail ? `<div class="shop-meta">Email: ${escapeHtml(bill.shop.shopEmail)}</div>` : ''}
     <div class="badge">${escapeHtml(bill.bill_type)} BILL</div>
   </div>
 

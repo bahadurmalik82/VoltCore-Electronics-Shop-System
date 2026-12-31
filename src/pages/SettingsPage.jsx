@@ -108,6 +108,8 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
               </button>
             )}
           </div>
+          <div className="sm:col-span-2"><label className={labelCls}>Shop Email (printed on the bill)</label>
+            <input value={form.shopEmail || ''} placeholder="malikyasir123@gmail.com" onChange={(e) => setForm({ ...form, shopEmail: e.target.value })} className={inputCls} /></div>
           <div className="sm:col-span-2"><label className={labelCls}>Bill Footer Message</label>
             <input value={form.billFooter} onChange={(e) => setForm({ ...form, billFooter: e.target.value })} className={inputCls} /></div>
         </div>
@@ -180,6 +182,29 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
         <div className="flex justify-end mt-6">
           <button onClick={save} disabled={saving} className="flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold">
             <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Settings'}
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 mb-5 shadow-sm">
+        <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-2"><Receipt className="w-5 h-5 text-blue-600" /> Payment Reminder Message</h2>
+        <p className="text-sm text-slate-500 mb-3">Write your own message. {'{name}'} and {'{amount}'} will be replaced with each customer name and pending amount automatically.</p>
+        <textarea rows={3} value={form.reminderMessage || ''} onChange={(e) => setForm({ ...form, reminderMessage: e.target.value })} className={inputCls} />
+        <div className="flex justify-end mt-4">
+          <button onClick={save} disabled={saving} className="flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold">
+            <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Message'}
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 mb-5 shadow-sm">
+        <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-2"><ShieldCheck className="w-5 h-5 text-blue-600" /> Cloud / Email Backup</h2>
+        <p className="text-sm text-slate-500 mb-3">Offline mode mein cloud backup nahi ho sakta, internet lazmi hai. Sham ko thori der net connect karke backup file apne email par bhej sakte hain. Apna email yahan likh dein, Backup page par yehi email dikhega.</p>
+        <label className={labelCls}>Backup Email</label>
+        <input value={form.backupEmail || ''} placeholder="yourname@gmail.com" onChange={(e) => setForm({ ...form, backupEmail: e.target.value })} className={inputCls} />
+        <div className="flex justify-end mt-4">
+          <button onClick={save} disabled={saving} className="flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold">
+            <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Email'}
           </button>
         </div>
       </div>

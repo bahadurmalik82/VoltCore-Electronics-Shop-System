@@ -5,6 +5,7 @@ import {
   Pencil, Upload, FileDown, Rows3, Trash2, X,
 } from 'lucide-react';
 import Modal from '../components/Modal';
+import ReceiptModal from '../components/ReceiptModal';
 import OwnerPinModal from '../components/OwnerPinModal';
 import { formatRs, formatDate, todayISO } from '../utils/format';
 
@@ -35,6 +36,41 @@ export default function CustomersPage({ role, onShowToast }) {
   const [payPinOpen, setPayPinOpen] = useState(false);
   const [overdue, setOverdue] = useState([]);
   const [history, setHistory] = useState(null);
+  const [viewBill, setViewBill] = useState(null);
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const [reminderSelected, setReminderSelected] = useState({});
+  const [reminderTemplate, setReminderTemplate] = useState('');
+
+  const openReminderAll = async () => {
+    const pending = customers.filter((c) => Number(c.current_balance) > 0);
+    const sel = {};
+    pending.forEach((c) => { sel[c.id] = true; });
+    setReminderSelected(sel);
+    try {
+      const res = await window.api.settings.getAll();
+      if (res.ok) setReminderTemplate(res.data.reminderMessage || '');
+    } catch (_) {}
+    setReminderOpen(true);
+  };
+
+  const reminderText = (c) => (reminderTemplate ||
+    'Assalamualaikum {name}, your pending credit balance at Malik Yasir Electronics is Rs. {amount}. Please pay at your earliest convenience. Thank you.')
+    .replaceAll('{name}', c.name)
+    .replaceAll('{amount}', Number(c.current_balance || 0).toLocaleString('en-US'));
+
+  const sendReminderLinks = (kind) => {
+    const chosen = customers.filter((c) => reminderSelected[c.id] && Number(c.current_balance) > 0);
+    if (!chosen.length) return toast('error', 'Please select at least one customer.');
+    chosen.forEach((c, i) => {
+      const phone = String(c.phone || '').replace(/[^0-9]/g, '').replace(/^0/, '92');
+      if (!phone) return;
+      const url = kind === 'whatsapp'
+        ? `https://wa.me/${phone}?text=${encodeURIComponent(reminderText(c))}`
+        : `sms:${phone}?body=${encodeURIComponent(reminderText(c))}`;
+      setTimeout(() => window.open(url, '_blank'), i * 700);
+    });
+    toast('success', `${chosen.length} reminder(s) opening. Press send in each window.`);
+  };
 
   useEffect(() => {
     if (!isOwner) return;
@@ -155,11 +191,12 @@ export default function CustomersPage({ role, onShowToast }) {
         </div>
         {isOwner && (
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => setBulkOpen(true)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50"><Rows3 className="w-4 h-4" /> Bulk Entry (Register)</button>
-            <button onClick={pickImport} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50"><Upload className="w-4 h-4" /> Import Excel/CSV</button>
-            <button onClick={saveSample} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50"><FileDown className="w-4 h-4" /> Sample File</button>
-            <button onClick={async () => { const r = await window.api.customers.exportCreditPdf(); if (r.ok && !r.data.canceled) toast('success', 'Credit customers PDF saved.'); else if (!r.ok) toast('error', r.error || 'Export failed.'); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-semibold text-sm hover:bg-slate-50"><FileDown className="w-4 h-4" /> Udhaar List PDF</button>
+            <button onClick={() => setBulkOpen(true)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200 font-semibold text-sm"><Rows3 className="w-4 h-4" /> Bulk Entry (Register)</button>
+            <button onClick={pickImport} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-100 text-emerald-900 border-emerald-300 hover:bg-emerald-200 font-semibold text-sm"><Upload className="w-4 h-4" /> Import Excel/CSV</button>
+            <button onClick={saveSample} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-100 text-sky-900 border-sky-300 hover:bg-sky-200 font-semibold text-sm"><FileDown className="w-4 h-4" /> Sample File</button>
+            <button onClick={async () => { const r = await window.api.customers.exportCreditPdf(); if (r.ok && !r.data.canceled) toast('success', 'Credit customers PDF saved.'); else if (!r.ok) toast('error', r.error || 'Export failed.'); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-100 text-rose-900 border-rose-300 hover:bg-rose-200 font-semibold text-sm"><FileDown className="w-4 h-4" /> Udhaar List PDF</button>
             <PaymentsBulk toast={toast} onChanged={load} />
+            <button onClick={openReminderAll} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-100 text-violet-900 border border-violet-300 hover:bg-violet-200 font-semibold text-sm"><MessageCircle className="w-4 h-4" /> Send Reminder to All</button>
             <button onClick={openAdd} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm"><Plus className="w-4 h-4" /> Add Customer</button>
           </div>
         )}
@@ -309,6 +346,41 @@ export default function CustomersPage({ role, onShowToast }) {
         )}
       </Modal>
 
+      {/* Send reminder to all */}
+      <Modal isOpen={reminderOpen} onClose={() => setReminderOpen(false)} title="Send Payment Reminder" subtitle="Select customers with pending credit, then send by SMS or WhatsApp." maxWidth="max-w-2xl">
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <button onClick={() => { const sel = {}; customers.filter((c) => Number(c.current_balance) > 0).forEach((c) => { sel[c.id] = true; }); setReminderSelected(sel); }}
+              className="px-4 py-2 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 font-bold text-sm">Select All</button>
+            <button onClick={() => setReminderSelected({})}
+              className="px-4 py-2 rounded-xl bg-rose-100 text-rose-900 border border-rose-300 font-bold text-sm">Clear All</button>
+          </div>
+          <div className="max-h-80 overflow-y-auto space-y-2">
+            {customers.filter((c) => Number(c.current_balance) > 0).length === 0 ? (
+              <p className="text-sm text-slate-500 text-center py-6">No customer has pending credit.</p>
+            ) : customers.filter((c) => Number(c.current_balance) > 0).map((c) => (
+              <label key={c.id} className="flex items-center gap-3 bg-slate-50 rounded-xl px-4 py-3 cursor-pointer">
+                <input type="checkbox" className="w-5 h-5" checked={!!reminderSelected[c.id]}
+                  onChange={(e) => setReminderSelected({ ...reminderSelected, [c.id]: e.target.checked })} />
+                <span className="flex-1"><b className="text-slate-900">{c.name}</b>
+                  <span className="block text-xs text-slate-500">{c.phone || 'No phone number'}</span></span>
+                <b className="text-red-600">{formatRs(c.current_balance)}</b>
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-slate-500">Message can be changed in Settings → Payment Reminder Message. SMS opens your phone messaging app through the computer link; press send there. A computer has no SIM, so SMS cannot go directly from this software.</p>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setReminderOpen(false)} className="px-5 py-2.5 rounded-xl border border-slate-300 font-semibold text-sm">Cancel</button>
+            <button onClick={() => sendReminderLinks('sms')} className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm">Send SMS</button>
+            <button onClick={() => sendReminderLinks('whatsapp')} className="px-5 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold text-sm">Send WhatsApp</button>
+          </div>
+        </div>
+      </Modal>
+
+      {viewBill && (
+        <ReceiptModal bill={viewBill} onClose={() => setViewBill(null)} onShowToast={onShowToast} />
+      )}
+
       {/* Ledger */}
       <Modal isOpen={!!ledger} onClose={() => setLedger(null)} title={ledger ? `${ledger.customer.name} — Ledger` : ''} subtitle={ledger ? `${ledger.customer.phone || ''} ${ledger.customer.address ? '• ' + ledger.customer.address : ''}` : ''} maxWidth="max-w-3xl">
         {ledger && (
@@ -329,7 +401,12 @@ export default function CustomersPage({ role, onShowToast }) {
                   {ledger.entries.map((e) => (
                     <tr key={e.key} className="border-b border-slate-100">
                       <td className="py-2.5 text-slate-500 whitespace-nowrap">{formatDate(String(e.date).slice(0, 10))}</td>
-                      <td className="py-2.5"><span className="font-semibold text-slate-800">{e.reference}</span><div className="text-xs text-slate-400">{e.details} • {e.by}</div></td>
+                      <td className="py-2.5"><span className="font-semibold text-slate-800">{e.reference}</span><div className="text-xs text-slate-400">{e.details} • {e.by}</div>
+                        {e.billId && (
+                          <button onClick={async () => { const r = await window.api.bills.getById(e.billId); if (r.ok) setViewBill(r.data); else toast('error', r.error || 'Could not open bill.'); }}
+                            className="mt-1 px-2.5 py-1 rounded-lg bg-sky-100 text-sky-900 border border-sky-300 hover:bg-sky-200 text-[11px] font-bold">View Exact Bill</button>
+                        )}
+                      </td>
                       <td className="py-2.5 text-right font-semibold text-red-600">{e.debit ? formatRs(e.debit) : '—'}</td>
                       <td className="py-2.5 text-right font-semibold text-emerald-600">{e.credit ? formatRs(e.credit) : '—'}</td>
                       <td className="py-2.5 text-right font-bold text-slate-900">{formatRs(e.runningBalance)}</td>
@@ -340,7 +417,7 @@ export default function CustomersPage({ role, onShowToast }) {
             )}
             <div className="flex justify-end gap-2 mt-5">
               <button onClick={() => sendWhatsApp(ledger.customer)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold text-sm"><MessageCircle className="w-4 h-4" /> WhatsApp Reminder</button>
-              <button onClick={() => { setLedger(null); openPayment(ledger.customer); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm"><Wallet className="w-4 h-4" /> Payment Lo</button>
+              <button onClick={() => { setLedger(null); openPayment(ledger.customer); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm"><Wallet className="w-4 h-4" /> Receive Payment</button>
             </div>
           </div>
         )}
