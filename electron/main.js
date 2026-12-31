@@ -230,6 +230,10 @@ function registerIpcHandlers() {
     requireOwnerPinIfSalesman(role, payload?.ownerPin);
     return extrasDb.processReturn(payload || {}, role);
   });
+  handleIpc('returns:list', () => {
+    requireAuth();
+    return extrasDb.listReturns();
+  });
   handleIpc('returns:forBill', (billId) => {
     requireAuth();
     return extrasDb.getBillReturns(billId);
@@ -710,6 +714,10 @@ function registerIpcHandlers() {
   handleIpc('print:thermalBill', (billId) => {
     requireAuth();
     return thermalPrint.printThermalBill(billId);
+  });
+  handleIpc('print:returnSlip', (returnId) => {
+    requireAuth();
+    return thermalPrint.printReturnSlip(returnId);
   });
   handleIpc('print:testPage', () => {
     requireOwner();

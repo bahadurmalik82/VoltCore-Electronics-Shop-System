@@ -81,7 +81,7 @@ export default function ReportsPage({ onShowToast }) {
           <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputCls} /></div>
         <div className="flex gap-2">
           {[['today', 'Today'], ['month', 'This Month'], ['30days', 'Last 30 Days']].map(([k, label]) => (
-            <button key={k} onClick={() => preset(k)} className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-sm">{label}</button>
+            <button key={k} onClick={() => preset(k)} className="px-4 py-2.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 font-bold text-sm">{label}</button>
           ))}
         </div>
         <button onClick={load} className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm">Show Report</button>

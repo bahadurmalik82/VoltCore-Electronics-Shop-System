@@ -403,3 +403,7 @@ html.dark .bg-amber-100 { background:#fde68a !important; color:#451a03 !importan
 html.dark .bg-emerald-100 { background:#a7f3d0 !important; color:#022c22 !important; }
 html.dark .bg-sky-100 { background:#bae6fd !important; color:#082f49 !important; }
 html.dark .bg-rose-100 { background:#fecdd3 !important; color:#4c0519 !important; }
+
+html.dark .text-emerald-900 { color: #a7f3d0 !important; }
+.cash-drawer-beige { background: #e8dcc3 !important; color: #000000 !important; }
+.cash-drawer-beige * { color: #000000 !important; }

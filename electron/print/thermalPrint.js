@@ -169,13 +169,10 @@ function buildThermalReceiptHtml(bill) {
 </head>
 <body>
   <div class="center">
-    <table style="width:100%;border-collapse:collapse"><tr>
-      ${bill.shop.receiptShowLogo !== false && logoDataUri ? `<td style="width:20mm;vertical-align:middle;text-align:left"><img src="${logoDataUri}" style="width:19mm;filter:grayscale(1) contrast(1.4)" /></td>` : ''}
-      <td style="vertical-align:middle;text-align:left"><div class="shop-name" style="text-align:left">${escapeHtml(bill.shop.shopName)}</div></td>
-    </tr></table>
+    <div class="shop-name" style="font-size:19px">${escapeHtml(bill.shop.shopName)}</div>
     ${bill.shop.shopAddress ? `<div class="shop-meta">${escapeHtml(bill.shop.shopAddress)}</div>` : ''}
     ${(bill.shop.shopPhones?.length ? bill.shop.shopPhones : [bill.shop.shopPhone]).filter(Boolean).map((ph) => `<div class="shop-meta">Tel: ${escapeHtml(ph)}</div>`).join('')}
-    ${bill.shop.shopEmail ? `<div class="shop-meta">Email: ${escapeHtml(bill.shop.shopEmail)}</div>` : ''}
+    ${(bill.shop.shopEmails?.length ? bill.shop.shopEmails : [bill.shop.shopEmail]).filter(Boolean).map((em) => `<div class="shop-meta">Email: ${escapeHtml(em)}</div>`).join('')}
     <div class="badge">${escapeHtml(bill.bill_type)} BILL</div>
   </div>
 
@@ -347,7 +344,53 @@ async function printTestPage() {
   } finally { if (!printWin.isDestroyed()) printWin.close(); }
 }
 
+async function printReturnSlip(returnId) {
+  const db = getDb();
+  const ret = toPlain(db.prepare(`
+    SELECT r.*, b.bill_number, c.name AS customer_name
+    FROM returns r JOIN bills b ON b.id=r.bill_id
+    LEFT JOIN customers c ON c.id=b.customer_id WHERE r.id=?`).get(returnId));
+  if (!ret) throw new Error('Return record not found.');
+  const items = db.prepare(`SELECT ri.*, bi.item_name_snapshot AS item_name FROM return_items ri
+    LEFT JOIN bill_items bi ON bi.id=ri.bill_item_id WHERE ri.return_id=?`).all(returnId);
+  const shopRow = toPlain(db.prepare(`SELECT value FROM settings WHERE key='shop_name'`).get());
+  const printerRow = toPlain(db.prepare(`SELECT value FROM settings WHERE key='printer_name'`).get());
+  const configuredPrinter = String(printerRow?.value || '').trim();
+  const rows = items.map((i, idx) => `<tr><td>${idx+1}. ${escapeHtml(i.item_name || 'Item')}</td><td style="text-align:right">${i.quantity} x ${formatRsPlain(i.rate || 0)}</td><td style="text-align:right"><b>${formatRsPlain(i.amount || 0)}</b></td></tr>`).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+    @page{size:80mm auto;margin:0} body{font-family:Arial,sans-serif;width:72mm;margin:0 auto;padding:4mm 0;color:#000;background:#fff}
+    h1{font-size:18px;text-align:center;margin:0} .c{text-align:center} .line{border-top:1.5px dashed #000;margin:8px 0}
+    table{width:100%;border-collapse:collapse;font-size:11px} td{padding:2px 0;vertical-align:top}</style></head><body>
+    <h1>${escapeHtml(shopRow?.value || 'Malik Yasir Electronics & Electric Store')}</h1>
+    <div class="c"><b>RETURN SLIP</b></div>
+    <div class="line"></div>
+    <table><tr><td>Original Bill: <b>${escapeHtml(ret.bill_number)}</b></td><td style="text-align:right">${escapeHtml(formatDateTimePlain(ret.created_at))}</td></tr>
+    ${ret.customer_name ? `<tr><td colspan="2">Customer: <b>${escapeHtml(ret.customer_name)}</b></td></tr>` : ''}</table>
+    <div class="line"></div>
+    <table>${rows}</table>
+    <div class="line"></div>
+    <table><tr><td><b>Amount Returned (${ret.refund_method === 'KHATA' ? 'Adjusted in ledger' : 'Cash'})</b></td>
+    <td style="text-align:right"><b>${formatRsPlain(ret.refund_amount)}</b></td></tr></table>
+    <div class="line"></div><div class="c">Thank you for shopping with us!</div></body></html>`;
+  const printWin = new BrowserWindow({ width: 340, height: 600, show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  try {
+    await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    const opts = { silent: Boolean(configuredPrinter), printBackground: true,
+      margins: { marginType: 'none' }, pageSize: { width: 80000, height: 160000 } };
+    if (configuredPrinter) opts.deviceName = configuredPrinter;
+    const result = await new Promise((resolve) => {
+      printWin.webContents.print(opts, (success, failureReason) => resolve({ success, failureReason: failureReason || '' }));
+    });
+    if (!result.success && result.failureReason && result.failureReason !== 'cancelled') {
+      throw new Error(`Print failed: ${result.failureReason}`);
+    }
+    return result;
+  } finally { if (!printWin.isDestroyed()) printWin.close(); }
+}
+
 module.exports = {
   printTestPage,
   printThermalBill,
+  printReturnSlip,
 };

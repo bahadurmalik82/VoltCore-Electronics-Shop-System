@@ -113,7 +113,7 @@ export function DailyClosingSection({ toast }) {
           {row('Ledger payments received (bank)', data.payments.bank)}
           {row('Returns refunded (cash)', -Number(data.returns.cash), false, 'text-red-600')}
           {row('Supplier payments (cash)', -Number(data.supplierPayments.cash), false, 'text-red-600')}
-          <div className="flex justify-between py-3 mt-1 bg-slate-900 text-white rounded-xl px-4 font-bold">
+          <div className="cash-drawer-beige flex justify-between py-3 mt-1 rounded-xl px-4 font-bold">
             <span>Cash in drawer should be</span><span>{formatRs(data.expectedCash)}</span>
           </div>
         </div>
@@ -280,9 +280,9 @@ export function PaymentsBulk({ toast, onChanged }) {
   };
   return (
     <>
-      <button className={btnGhost} onClick={async () => { const r = await window.api.paymentsBulk.saveSampleCsv(); if (r.ok && !r.data?.canceled) toast('success', 'Sample payments file saved.'); }}>
+      <button className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-100 text-sky-900 border border-sky-300 hover:bg-sky-200 font-semibold text-sm" onClick={async () => { const r = await window.api.paymentsBulk.saveSampleCsv(); if (r.ok && !r.data?.canceled) toast('success', 'Sample payments file saved.'); }}>
         <Download className="w-4 h-4" /> Payments Sample</button>
-      <button className={btnGhost} onClick={pick}><Upload className="w-4 h-4" /> Bulk Payments</button>
+      <button className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200 font-semibold text-sm" onClick={pick}><Upload className="w-4 h-4" /> Bulk Payments</button>
       {preview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">

@@ -70,7 +70,34 @@ export default function BackupPage({ onShowToast, onRestored }) {
         <ShieldCheck className="w-6 h-6 text-emerald-600 shrink-0" />
         <div className="text-sm text-emerald-900">
           <p className="font-bold">Daily auto-backup is on</p>
-          <p className="mt-0.5">A backup is made automatically every day when the app closes. The last 30 daily backups are kept. Once a week, copy a backup to a <b>USB par copy</b> — if the computer hard disk fails, the USB backup will save your data.</p>
+          <p className="mt-0.5">A backup is made automatically every day when the app closes. The last 30 daily backups are kept. Once a week, copy a backup to a <b>copy to USB</b> — if the computer hard disk fails, the USB backup will save your data.</p>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 mb-6">
+        <h2 className="font-bold text-slate-900 mb-2">Email / Cloud Backup</h2>
+        <p className="text-sm text-slate-600 mb-3">
+          This software works offline, so cloud backup needs internet for a short time.
+          In the evening, connect internet, press the button below, and your email app will open.
+          Attach the latest backup file from the backup folder and send it to your own email.
+          Your backup then stays safe in your email, even if this computer is lost.
+          Set your email in Settings → Cloud / Email Backup.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={async () => {
+              let email = '';
+              try { const r = await window.api.settings.getAll(); if (r.ok) email = r.data.backupEmail || r.data.shopEmail || ''; } catch (_) {}
+              window.open(`mailto:${email}?subject=${encodeURIComponent('Malik Yasir Electronics Backup')}&body=${encodeURIComponent('Attach the latest backup file from the backup folder and send this email to yourself.')}`, '_blank');
+            }}
+            className="px-5 py-3 rounded-2xl bg-sky-100 text-sky-900 border border-sky-300 hover:bg-sky-200 font-bold text-sm"
+          >
+            Send Backup by Email
+          </button>
+          <button onClick={() => window.api.backup.openFolder()}
+            className="px-5 py-3 rounded-2xl bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 font-bold text-sm">
+            Open Backup Folder
+          </button>
         </div>
       </div>
 

@@ -93,6 +93,7 @@ contextBridge.exposeInMainWorld('api', {
   returns: {
     process: (payload) => ipcRenderer.invoke('returns:process', payload),
     forBill: (billId) => ipcRenderer.invoke('returns:forBill', billId),
+    list: () => ipcRenderer.invoke('returns:list'),
   },
   rates: {
     pickFile: () => ipcRenderer.invoke('rates:pickFile'),
@@ -121,5 +122,6 @@ contextBridge.exposeInMainWorld('api', {
   print: {
     thermalBill: (billId) => ipcRenderer.invoke('print:thermalBill', billId),
     testPage: () => ipcRenderer.invoke('print:testPage'),
+    returnSlip: (id) => ipcRenderer.invoke('print:returnSlip', id),
   },
 });

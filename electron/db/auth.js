@@ -109,7 +109,7 @@ function getShopHeaderInfo() {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT key, value FROM settings WHERE key IN ('shop_name', 'shop_address', 'shop_phone', 'shop_phones', 'auto_lock_minutes', 'default_low_stock_limit', 'auto_print_bill', 'bill_copies', 'salesman_discount', 'receipt_show_logo', 'shop_email')`
+      `SELECT key, value FROM settings WHERE key IN ('shop_name', 'shop_address', 'shop_phone', 'shop_phones', 'auto_lock_minutes', 'default_low_stock_limit', 'auto_print_bill', 'bill_copies', 'salesman_discount', 'receipt_show_logo', 'shop_email', 'shop_emails')`
     )
     .all();
   const map = {};
@@ -125,7 +125,8 @@ function getShopHeaderInfo() {
     billCopies: Math.min(3, Math.max(1, Number(map.bill_copies) || 1)),
     salesmanDiscount: map.salesman_discount === '1',
     receiptShowLogo: map.receipt_show_logo !== '0',
-    shopEmail: map.shop_email || 'malikyasir123@gmail.com',
+    shopEmail: (() => { try { const a = JSON.parse(map.shop_emails || '[]'); return a[0] || map.shop_email || 'malikyasir123@gmail.com'; } catch (_) { return map.shop_email || 'malikyasir123@gmail.com'; } })(),
+    shopEmails: (() => { try { const a = JSON.parse(map.shop_emails || '[]'); return a.length ? a : [map.shop_email || 'malikyasir123@gmail.com']; } catch (_) { return [map.shop_email || 'malikyasir123@gmail.com']; } })(),
     autoLockMinutes: Math.max(1, Number(map.auto_lock_minutes) || 5),
     defaultLowStockLimit: Math.max(0, Number(map.default_low_stock_limit) || 5),
   };

@@ -57,6 +57,9 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
   const [historyStatus, setHistoryStatus] = useState('');
   const [historyType, setHistoryType] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [returnsList, setReturnsList] = useState([]);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayBillsCount = historyBills.filter((b) => String(b.created_at).slice(0, 10) === todayStr).length;
 
   // Cancel Bill Modal (Owner only)
   const [cancelTarget, setCancelTarget] = useState(null);
@@ -91,6 +94,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
   useEffect(() => {
     if (activeTab === 'history') {
       loadHistory();
+      window.api.returns?.list?.().then((res) => { if (res.ok) setReturnsList(res.data || []); }).catch(() => {});
     }
   }, [activeTab, loadHistory]);
 
@@ -934,6 +938,14 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
       {/* ================= BILL HISTORY TAB ================= */}
       {activeTab === 'history' && (
         <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-wrap gap-6">
+            <div><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Bills Made Today</span>
+              <div className="text-3xl font-black text-slate-900">{todayBillsCount}</div></div>
+            <div><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Total Bills Shown</span>
+              <div className="text-3xl font-black text-slate-900">{historyBills.length}</div></div>
+            <div><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Returns Recorded</span>
+              <div className="text-3xl font-black text-slate-900">{returnsList.length}</div></div>
+          </div>
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-wrap gap-3 items-center">
             <div className="relative flex-1 min-w-[240px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1140,6 +1152,47 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
           </div>
         </form>
       </Modal>
+
+      {activeTab === 'history' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 mt-4">
+          <h2 className="font-bold text-slate-900 mb-1">Returned Items Record</h2>
+          <p className="text-sm text-slate-500 mb-4">Every return is saved here. Print the return slip for the customer, or just keep the record saved.</p>
+          {returnsList.length === 0 ? (
+            <p className="text-sm text-slate-500">No items returned yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {returnsList.map((r) => (
+                <div key={r.id} className="border border-slate-200 rounded-2xl p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <b className="text-slate-900">Bill {r.bill_number}</b>
+                      <span className="text-sm text-slate-500"> • {String(r.created_at).slice(0, 16)} • {r.customer_name || 'Walk-in'} • By {r.created_by_role}</span>
+                      <div className="text-sm mt-1">
+                        {r.items.map((i) => (
+                          <div key={i.id} className="text-slate-700">{i.item_name || 'Item'} — {i.quantity} pcs — {formatRs(i.amount)}</div>
+                        ))}
+                      </div>
+                      <div className="font-bold text-red-600 mt-1">
+                        Amount returned: {formatRs(r.refund_amount)} ({r.refund_method === 'KHATA' ? 'Adjusted in ledger' : 'Cash'})
+                      </div>
+                    </div>
+                    <button
+                      onClick={async () => {
+                        const res = await window.api.print.returnSlip(r.id);
+                        if (res.ok) onShowToast?.({ type: 'success', message: 'Return slip sent to printer.' });
+                        else onShowToast?.({ type: 'error', message: res.error || 'Could not print return slip.' });
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 font-bold text-sm"
+                    >
+                      Print Return Slip
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Cancel Bill Modal (Owner only) */}
       <Modal

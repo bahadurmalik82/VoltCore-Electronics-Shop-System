@@ -335,6 +335,21 @@ function getCustomerHistory(customerId) {
   return { customer, bills, items, totalSpent, billCount: bills.length };
 }
 
+function listReturns(limit = 200) {
+  const db = getDb();
+  const rets = toPlainAll(db.prepare(`
+    SELECT r.id, r.bill_id, r.refund_amount, r.refund_method, r.note, r.created_by_role, r.created_at,
+      b.bill_number, c.name AS customer_name
+    FROM returns r JOIN bills b ON b.id=r.bill_id
+    LEFT JOIN customers c ON c.id=b.customer_id
+    ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).all(limit));
+  return rets.map(r => ({
+    ...r,
+    items: toPlainAll(db.prepare(`SELECT ri.*, bi.item_name_snapshot AS item_name FROM return_items ri
+    LEFT JOIN bill_items bi ON bi.id=ri.bill_item_id WHERE ri.return_id=?`).all(r.id)),
+  }));
+}
+
 /* ---------- Dashboard graphs + master profit/loss ---------- */
 function getGraphData(mode = 'daily') {
   const db = getDb();
@@ -411,5 +426,5 @@ module.exports = {
   getStockHealth, getSupplierLedger, addSupplierEntry, setSupplierOpeningBalance,
   getDailyClosing, processReturn, getBillReturns,
   parseRateFile, applyRateUpdate, parsePaymentsFile, bulkImportPayments, setOldModel,
-  getOverdueCustomers, getCustomerHistory, getGraphData,
+  getOverdueCustomers, getCustomerHistory, getGraphData, listReturns,
 };

@@ -80,7 +80,6 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
       <div className="bg-white rounded-3xl border border-slate-200 p-6 mb-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
           <h2 className="font-bold text-slate-900 flex items-center gap-2"><Store className="w-5 h-5 text-blue-600" /> Shop Details (printed on the bill)</h2>
-          <img src={logo} alt="M. Yasir Electronics" className="w-40 h-auto" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2"><label className={labelCls}>Shop Name *</label>
@@ -108,8 +107,27 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
               </button>
             )}
           </div>
-          <div className="sm:col-span-2"><label className={labelCls}>Shop Email (printed on the bill)</label>
-            <input value={form.shopEmail || ''} placeholder="malikyasir123@gmail.com" onChange={(e) => setForm({ ...form, shopEmail: e.target.value })} className={inputCls} /></div>
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Shop Emails (printed on the bill)</label>
+            <div className="space-y-2">
+              {(form.shopEmails?.length ? form.shopEmails : [form.shopEmail || 'malikyasir123@gmail.com']).map((em, i, arr) => (
+                <div key={i} className="flex gap-2">
+                  <input value={em} placeholder="malikyasir123@gmail.com" className={inputCls}
+                    onChange={(e) => setForm({ ...form, shopEmails: arr.map((x, j) => (j === i ? e.target.value : x)) })} />
+                  {arr.length > 1 && (
+                    <button onClick={() => setForm({ ...form, shopEmails: arr.filter((_, j) => j !== i) })}
+                      className="p-2.5 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 shrink-0"><Trash2 className="w-4 h-4" /></button>
+                  )}
+                </div>
+              ))}
+            </div>
+            {(form.shopEmails?.length || 1) < 5 && (
+              <button onClick={() => setForm({ ...form, shopEmails: [...(form.shopEmails?.length ? form.shopEmails : [form.shopEmail || 'malikyasir123@gmail.com']), ''] })}
+                className="mt-2 flex items-center gap-2 px-4 py-2 rounded-xl border border-dashed border-slate-300 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+                <Plus className="w-4 h-4" /> Add Another Email
+              </button>
+            )}
+          </div>
           <div className="sm:col-span-2"><label className={labelCls}>Bill Footer Message</label>
             <input value={form.billFooter} onChange={(e) => setForm({ ...form, billFooter: e.target.value })} className={inputCls} /></div>
         </div>

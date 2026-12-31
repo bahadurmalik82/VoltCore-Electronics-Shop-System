@@ -56,13 +56,8 @@ export default function ReceiptModal({ bill, role, onClose, onShowToast }) {
         <div className="p-5 overflow-y-auto bg-slate-100 flex justify-center">
           <div className="receipt-paper w-[302px] bg-white shadow-md border border-slate-200 p-4 text-slate-900 text-[11px] leading-snug font-sans">
             <div className="text-center">
-              <div className="flex items-center gap-2 text-left">
-                {bill.shop?.receiptShowLogo !== false && (
-                  <img src={logo} alt="M. Yasir Electronics" className="w-[72px] h-auto shrink-0" />
-                )}
-                <div className="text-[13px] font-extrabold uppercase tracking-wide leading-tight">
-                  {bill.shop?.shopName || 'Shop Name'}
-                </div>
+              <div className="text-[17px] font-extrabold uppercase tracking-wide leading-tight">
+                {bill.shop?.shopName || 'Shop Name'}
               </div>
               {bill.shop?.shopAddress && (
                 <div className="text-[10.5px] text-slate-700 mt-0.5">{bill.shop.shopAddress}</div>
@@ -70,9 +65,9 @@ export default function ReceiptModal({ bill, role, onClose, onShowToast }) {
               {(bill.shop?.shopPhones?.length ? bill.shop.shopPhones : [bill.shop?.shopPhone]).filter(Boolean).map((ph) => (
                 <div key={ph} className="text-[10.5px] text-slate-700">Tel: {ph}</div>
               ))}
-              {bill.shop?.shopEmail && (
-                <div className="text-[10.5px] text-slate-700">Email: {bill.shop.shopEmail}</div>
-              )}
+              {(bill.shop?.shopEmails?.length ? bill.shop.shopEmails : [bill.shop?.shopEmail]).filter(Boolean).map((em) => (
+                <div key={em} className="text-[10.5px] text-slate-700">Email: {em}</div>
+              ))}
               <div className="inline-block border-2 border-slate-900 px-3 py-0.5 text-xs font-extrabold tracking-widest mt-2">
                 {bill.bill_type} BILL
               </div>

@@ -8,7 +8,7 @@ const KEYS = {
   defaultLowStockLimit: 'default_low_stock_limit', printerName: 'printer_name',
   autoPrintBill: 'auto_print_bill', billCopies: 'bill_copies',
   salesmanDiscount: 'salesman_discount', receiptShowLogo: 'receipt_show_logo',
-  shopEmail: 'shop_email', reminderMessage: 'reminder_message', backupEmail: 'backup_email',
+  shopEmail: 'shop_email', shopEmails: 'shop_emails', reminderMessage: 'reminder_message', backupEmail: 'backup_email',
 };
 
 function parsePhones(raw, fallback) {
@@ -37,7 +37,8 @@ function getAllSettings() {
     autoLockMinutes: Math.max(1, Number(map.auto_lock_minutes) || 5),
     defaultLowStockLimit: Math.max(0, Number(map.default_low_stock_limit) || 5),
     printerName: map.printer_name || '',
-    shopEmail: map.shop_email || 'malikyasir123@gmail.com',
+    shopEmail: parsePhones(map.shop_emails, map.shop_email)[0] || 'malikyasir123@gmail.com',
+    shopEmails: parsePhones(map.shop_emails, map.shop_email || 'malikyasir123@gmail.com'),
     reminderMessage: map.reminder_message || 'Assalamualaikum {name}, your pending credit balance at Malik Yasir Electronics is Rs. {amount}. Please pay at your earliest convenience. Thank you.',
     backupEmail: map.backup_email || '',
   };
@@ -57,7 +58,8 @@ function updateSettings(payload = {}) {
     billCopies: String(Math.min(3, Math.max(1, Number(payload.billCopies) || 1))),
     salesmanDiscount: payload.salesmanDiscount ? '1' : '0',
     receiptShowLogo: payload.receiptShowLogo === false ? '0' : '1',
-    shopEmail: String(payload.shopEmail ?? 'malikyasir123@gmail.com').trim(),
+    shopEmail: (Array.isArray(payload.shopEmails) ? payload.shopEmails : [payload.shopEmail]).map((x) => String(x ?? '').trim()).filter(Boolean)[0] || 'malikyasir123@gmail.com',
+    shopEmails: JSON.stringify((Array.isArray(payload.shopEmails) ? payload.shopEmails : [payload.shopEmail]).map((x) => String(x ?? '').trim()).filter(Boolean).slice(0, 5)),
     reminderMessage: String(payload.reminderMessage ?? '').trim(),
     backupEmail: String(payload.backupEmail ?? '').trim(),
   };
