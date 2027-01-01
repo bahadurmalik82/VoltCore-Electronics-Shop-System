@@ -13,8 +13,10 @@ import {
   CheckCircle2,
   Package,
   RefreshCw,
+  Upload,
 } from 'lucide-react';
 import Modal from '../components/Modal';
+import { RateUpdateSection } from '../components/ExtrasSections';
 import { formatRs, formatQty, formatDate, todayISO } from '../utils/format';
 import { handleEnterNext } from '../utils/keyboard';
 
@@ -97,7 +99,7 @@ export default function ItemsPage({
   const [lowStockItems, setLowStockItems] = useState([]);
 
   useEffect(() => {
-    if (!isOwner && (initialTab === 'categories' || initialTab === 'stock')) {
+    if (!isOwner && (initialTab === 'categories' || initialTab === 'stock' || initialTab === 'rates')) {
       setActiveTab('items');
     } else {
       setActiveTab(initialTab);
@@ -449,6 +451,7 @@ export default function ItemsPage({
           { id: 'categories', label: 'Categories', icon: Tags },
           { id: 'stock', label: 'Add Stock', icon: PackagePlus },
           { id: 'bulk', label: 'Bulk Import Stock', icon: PackagePlus },
+          { id: 'rates', label: 'Rate Update', icon: Upload },
         ]
       : []),
     {
@@ -1175,6 +1178,11 @@ export default function ItemsPage({
       {/* ================= TAB 4: LOW STOCK & STOCK VALUE ================= */}
       {activeTab === 'bulk' && isOwner && (
         <SalesmanStockPage role={role} onShowToast={onShowToast} initialTab="bulk" embedded />
+      )}
+
+      {/* ================= TAB: RATE UPDATE (OWNER ONLY, moved from Reports) ================= */}
+      {activeTab === 'rates' && isOwner && (
+        <RateUpdateSection toast={(type, message) => onShowToast?.({ type, message })} />
       )}
 
       {activeTab === 'value' && (

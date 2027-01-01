@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Package, Wallet, Upload, Download, X, BookOpen, RotateCcw, AlertTriangle } from 'lucide-react';
+import { Upload, Download, X, BookOpen, RotateCcw } from 'lucide-react';
 import { formatRs, formatQty, todayISO } from '../utils/format';
-import OwnerPinModal from './OwnerPinModal';
 
 const inputCls = 'px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm bg-white';
 const btnPrimary = 'flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm';
@@ -16,109 +15,6 @@ function Section({ icon: Icon, title, action, children }) {
       </div>
       {children}
     </div>
-  );
-}
-
-/* 1. Stock value + dead stock + old models */
-export function StockHealthSection({ toast }) {
-  const [days, setDays] = useState(60);
-  const [data, setData] = useState(null);
-  const load = useCallback(async () => {
-    const res = await window.api.reports.stockHealth(days);
-    if (res.ok) setData(res.data); else toast('error', res.error);
-  }, [days, toast]);
-  useEffect(() => { load(); }, [load]);
-  if (!data) return null;
-  return (
-    <Section icon={Package} title="Stock Value & Dead Stock"
-      action={
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} className={inputCls}>
-          <option value={30}>Not sold in 30 days</option>
-          <option value={60}>Not sold in 60 days</option>
-          <option value={90}>Not sold in 90 days</option>
-        </select>
-      }>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 p-5">
-        <div><div className="text-xs font-bold uppercase text-slate-400">Stock Value (cost)</div>
-          <div className="text-2xl font-bold">{formatRs(data.totals.stock_value)}</div></div>
-        <div><div className="text-xs font-bold uppercase text-slate-400">Stock Value (retail)</div>
-          <div className="text-2xl font-bold text-emerald-600">{formatRs(data.totals.retail_value)}</div></div>
-        <div><div className="text-xs font-bold uppercase text-slate-400">Dead Stock Items</div>
-          <div className="text-2xl font-bold text-amber-600">{data.deadStock.length}</div></div>
-        <div><div className="text-xs font-bold uppercase text-slate-400">Money Stuck in Dead Stock</div>
-          <div className="text-2xl font-bold text-red-600">{formatRs(data.deadValue)}</div></div>
-      </div>
-      {data.oldModels.length > 0 && (
-        <div className="mx-5 mb-4 bg-amber-50 border border-amber-200 rounded-2xl p-4">
-          <p className="font-bold text-amber-800 flex items-center gap-2 text-sm"><AlertTriangle className="w-4 h-4" /> Old Models — sell these first ({data.oldModels.length})</p>
-          <p className="text-sm text-amber-900 mt-1">
-            {data.oldModels.map((i) => `${i.name} ${i.company} (${formatQty(i.stock_quantity)} left)`).join('  •  ')}
-          </p>
-        </div>
-      )}
-      {data.deadStock.length === 0
-        ? <p className="px-5 pb-5 text-sm text-slate-500">Good news — every item in stock has sold in the last {days} days.</p>
-        : (
-          <div className="overflow-x-auto max-h-80 overflow-y-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="text-left text-xs uppercase text-slate-400 border-y border-slate-100">
-                <th className="px-5 py-3">Item</th><th className="px-5 py-3">Stock</th>
-                <th className="px-5 py-3">Last Sold</th><th className="px-5 py-3 text-right">Stuck Value</th></tr></thead>
-              <tbody>
-                {data.deadStock.map((i) => (
-                  <tr key={i.id} className="border-b border-slate-50">
-                    <td className="px-5 py-3 font-semibold">{i.name} <span className="text-slate-400 font-normal">{i.company} {i.size} {i.quality}</span>
-                      {i.is_old_model ? <span className="ml-2 text-[10px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">OLD MODEL</span> : null}</td>
-                    <td className="px-5 py-3">{formatQty(i.stock_quantity)}</td>
-                    <td className="px-5 py-3">{i.last_sold || 'Never sold'}</td>
-                    <td className="px-5 py-3 text-right font-bold text-red-600">{formatRs(i.stuck_value)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-    </Section>
-  );
-}
-
-/* 3. Daily cash closing */
-export function DailyClosingSection({ toast }) {
-  const [date, setDate] = useState(todayISO());
-  const [data, setData] = useState(null);
-  const load = useCallback(async () => {
-    const res = await window.api.reports.dailyClosing(date);
-    if (res.ok) setData(res.data); else toast('error', res.error);
-  }, [date, toast]);
-  useEffect(() => { load(); }, [load]);
-  if (!data) return null;
-  const row = (label, value, bold = false, color = '') => (
-    <div className={`flex justify-between py-2 border-b border-slate-50 ${bold ? 'font-bold' : ''}`}>
-      <span className="text-slate-600">{label}</span><span className={color}>{formatRs(value)}</span>
-    </div>
-  );
-  return (
-    <Section icon={Wallet} title="Daily Cash Closing"
-      action={<input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />}>
-      <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-x-10 text-sm">
-        <div>
-          {row(`Total sales (${data.bills.total_bills} bills)`, data.bills.total_sales, true)}
-          {row('Cash sales', data.bills.cash_sales)}
-          {row('Credit sales (ledger)', data.bills.credit_sales)}
-          {row('Discount given', data.bills.discount)}
-          {row('Received on bills', data.bills.received_on_bills)}
-        </div>
-        <div>
-          {row('Ledger payments received (cash)', data.payments.cash)}
-          {row('Ledger payments received (bank)', data.payments.bank)}
-          {row('Returns refunded (cash)', -Number(data.returns.cash), false, 'text-red-600')}
-          {row('Supplier payments (cash)', -Number(data.supplierPayments.cash), false, 'text-red-600')}
-          <div className="cash-drawer-beige flex justify-between py-3 mt-1 rounded-xl px-4 font-bold">
-            <span>Cash in drawer should be</span><span>{formatRs(data.expectedCash)}</span>
-          </div>
-        </div>
-      </div>
-    </Section>
   );
 }
 
@@ -179,7 +75,6 @@ export function SupplierLedgerModal({ supplier, isOwner, toast, onClose, onChang
   const [data, setData] = useState(null);
   const [form, setForm] = useState({ entryType: 'PURCHASE', amount: '', entryDate: todayISO(), note: '', paymentMethod: 'CASH' });
   const [opening, setOpening] = useState('');
-  const [pinOpen, setPinOpen] = useState(false);
   const load = useCallback(async () => {
     if (!isOwner) return;
     const res = await window.api.suppliers.ledger(supplier.id);
@@ -188,11 +83,14 @@ export function SupplierLedgerModal({ supplier, isOwner, toast, onClose, onChang
   }, [supplier.id, isOwner, toast]);
   useEffect(() => { load(); }, [load]);
 
-  const submit = async (ownerPin) => {
-    const res = await window.api.suppliers.addEntry({ supplierId: supplier.id, ...form, amount: Number(form.amount), ownerPin });
-    setPinOpen(false);
+  const submit = async () => {
+    const res = await window.api.suppliers.addEntry({ supplierId: supplier.id, ...form, amount: Number(form.amount) });
     if (!res.ok) return toast('error', res.error);
-    toast('success', form.entryType === 'PURCHASE' ? 'Goods entry added to supplier ledger.' : 'Payment recorded.');
+    if (res.data?.pending) {
+      toast('success', `Sent for Owner approval (${res.data.request.reference}). It will apply after approval.`);
+    } else {
+      toast('success', form.entryType === 'PURCHASE' ? 'Goods entry added to supplier ledger.' : 'Payment recorded.');
+    }
     setForm({ ...form, amount: '', note: '' });
     load(); onChanged?.();
   };
@@ -240,7 +138,7 @@ export function SupplierLedgerModal({ supplier, isOwner, toast, onClose, onChang
               </div>
             </>
           )}
-          {!isOwner && <p className="text-sm text-slate-500 mb-4">Enter goods taken or payment given. The Owner PIN is needed to save.</p>}
+          {!isOwner && <p className="text-sm text-slate-500 mb-4">Enter goods taken or payment given. It will go to Pending Approvals and apply after the Owner approves.</p>}
           <div className="grid grid-cols-2 gap-3">
             <select value={form.entryType} onChange={(e) => setForm({ ...form, entryType: e.target.value })} className={inputCls}>
               <option value="PURCHASE">Goods Taken (payable)</option>
@@ -256,10 +154,9 @@ export function SupplierLedgerModal({ supplier, isOwner, toast, onClose, onChang
               onChange={(e) => setForm({ ...form, note: e.target.value })} className={`${inputCls} col-span-2`} />
           </div>
           <button className={`${btnPrimary} mt-4 w-full justify-center`}
-            onClick={() => (isOwner ? submit('') : setPinOpen(true))}>Save Entry</button>
+            onClick={submit}>{isOwner ? 'Save Entry' : 'Send for Owner Approval'}</button>
         </div>
       </div>
-      <OwnerPinModal isOpen={pinOpen} title="Owner PIN Required" message="Supplier ledger entry needs the Owner PIN." onClose={() => setPinOpen(false)} onConfirm={submit} />
     </div>
   );
 }
@@ -273,9 +170,13 @@ export function PaymentsBulk({ toast, onChanged }) {
     if (!res.data?.canceled) setPreview(res.data);
   };
   const apply = async () => {
-    const res = await window.api.paymentsBulk.bulkImport({ rows: preview.rows });
+    const res = await window.api.paymentsBulk.bulkImport({ rows: preview.rows.filter((r) => r.valid) });
     if (!res.ok) return toast('error', res.error);
-    toast('success', `${res.data.done} payment(s) added, ${res.data.skipped} skipped.`);
+    if (res.data?.pending) {
+      toast('success', `Bulk payments sent for Owner approval (${res.data.request.reference}).`);
+    } else {
+      toast('success', `${res.data.done} payment(s) added, ${res.data.skipped} skipped.`);
+    }
     setPreview(null); onChanged?.();
   };
   return (
@@ -319,7 +220,6 @@ export function ReturnModal({ bill, role, toast, onClose, onDone }) {
   const [returned, setReturned] = useState({});
   const [qty, setQty] = useState({});
   const [method, setMethod] = useState(bill.customer_id ? 'KHATA' : 'CASH');
-  const [pinOpen, setPinOpen] = useState(false);
   useEffect(() => {
     (async () => {
       const res = await window.api.returns.forBill(bill.id);
@@ -330,13 +230,16 @@ export function ReturnModal({ bill, role, toast, onClose, onDone }) {
     ...it, already: returned[it.id] || 0, remaining: Number(it.quantity) - (returned[it.id] || 0),
   }));
   const total = lines.reduce((s, it) => s + (Number(qty[it.id]) || 0) * Number(it.rate_applied), 0);
-  const submit = async (ownerPin) => {
+  const submit = async () => {
     const payloadLines = lines.filter((it) => Number(qty[it.id]) > 0)
       .map((it) => ({ billItemId: it.id, quantity: Number(qty[it.id]) }));
-    const res = await window.api.returns.process({ billId: bill.id, lines: payloadLines, refundMethod: method, ownerPin });
-    setPinOpen(false);
+    const res = await window.api.returns.process({ billId: bill.id, lines: payloadLines, refundMethod: method });
     if (!res.ok) return toast('error', res.error);
-    toast('success', `Return saved. ${formatRs(res.data.totalRefund)} ${method === 'KHATA' ? 'adjusted in customer ledger' : 'cash refund'}. Stock added back.`);
+    if (res.data?.pending) {
+      toast('success', `Return sent for Owner approval (${res.data.request.reference}). Stock and refund apply after approval.`);
+    } else {
+      toast('success', `Return saved. ${formatRs(res.data.totalRefund)} ${method === 'KHATA' ? 'adjusted in customer ledger' : 'cash refund'}. Stock added back.`);
+    }
     onDone?.(); onClose();
   };
   return (
@@ -372,12 +275,11 @@ export function ReturnModal({ bill, role, toast, onClose, onDone }) {
             </label>
           </div>
           <button className={`${btnPrimary} w-full justify-center mt-5`} disabled={total <= 0}
-            onClick={() => (role === 'OWNER' ? submit('') : setPinOpen(true))}>
-            Save Return — {formatRs(total)}
+            onClick={submit}>
+            {role === 'OWNER' ? 'Save Return' : 'Send Return for Owner Approval'} — {formatRs(total)}
           </button>
         </div>
       </div>
-      <OwnerPinModal isOpen={pinOpen} title="Owner PIN Required" message="A return needs the Owner PIN." onClose={() => setPinOpen(false)} onConfirm={submit} />
     </div>
   );
 }
