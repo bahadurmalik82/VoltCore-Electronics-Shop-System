@@ -104,7 +104,7 @@ export default function SalesGraph() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">Overall Shop Profit / Loss</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Total sale minus purchase cost minus returns, from day one.</p>
+              <p className="text-xs text-slate-500 mt-0.5">Net sale (after returns) minus net purchase cost, from day one.</p>
               <div className={`text-2xl font-black mt-2 ${master.inProfit ? 'text-emerald-600' : 'text-red-600'}`}>
                 {master.inProfit ? 'PROFIT ' : 'LOSS '}{formatRs(Math.abs(master.profit))}
               </div>

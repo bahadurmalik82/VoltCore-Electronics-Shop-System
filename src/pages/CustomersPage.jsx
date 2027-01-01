@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import ReceiptModal from '../components/ReceiptModal';
-import OwnerPinModal from '../components/OwnerPinModal';
 import { formatRs, formatDate, todayISO } from '../utils/format';
 
 const inputCls = 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm bg-white';
@@ -33,7 +32,11 @@ export default function CustomersPage({ role, onShowToast }) {
   const [bulkRows, setBulkRows] = useState([{ name: '', phone: '', balance: '', address: '' }]);
   const [importPreview, setImportPreview] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [payPinOpen, setPayPinOpen] = useState(false);
+  const [statementOpen, setStatementOpen] = useState(false);
+  const [statementSelected, setStatementSelected] = useState({});
+  const [statementFrom, setStatementFrom] = useState('');
+  const [statementTo, setStatementTo] = useState('');
+  const [statementSearch, setStatementSearch] = useState('');
   const [overdue, setOverdue] = useState([]);
   const [history, setHistory] = useState(null);
   const [viewBill, setViewBill] = useState(null);
@@ -129,19 +132,42 @@ export default function CustomersPage({ role, onShowToast }) {
     setPayOpen(true);
   };
 
-  const savePayment = async (ownerPin) => {
+  const savePayment = async () => {
     const amt = Number(payForm.amount);
     if (!amt || amt <= 0) return toast('error', 'Enter a payment amount greater than 0.');
-    // Salesman payment par Owner PIN lazmi hai
-    if (!isOwner && !ownerPin) { setPayPinOpen(true); return; }
     setSaving(true);
-    const res = await window.api.customers.recordPayment({ customerId: payCustomer.id, amount: amt, paymentMethod: payForm.paymentMethod, paymentDate: payForm.paymentDate, note: payForm.note, ownerPin });
+    const res = await window.api.customers.recordPayment({ customerId: payCustomer.id, amount: amt, paymentMethod: payForm.paymentMethod, paymentDate: payForm.paymentDate, note: payForm.note });
     setSaving(false);
     if (!res.ok) return toast('error', res.error || 'Could not record payment.');
-    setPayPinOpen(false);
-    toast('success', `Payment recorded. ${res.data.customerName} balance now ${formatRs(res.data.newBalance)}.`);
+    if (res.data?.pending) {
+      toast('success', `Payment sent for Owner approval (${res.data.request.reference}). Give the printed pending receipt to the customer.`);
+      const printRes = await window.api.print.pendingReceipt(res.data.request.id);
+      if (!printRes.ok) {
+        toast('error', `Payment is saved as pending, but the receipt did not print: ${printRes.error || 'printer error'}. Print it again from Pending Approvals.`);
+      }
+    } else {
+      toast('success', `Payment recorded. ${res.data.customerName} balance now ${formatRs(res.data.newBalance)}.`);
+    }
     setPayOpen(false); load();
     if (ledger?.customer?.id === payCustomer.id) openLedger(payCustomer);
+  };
+
+  const exportStatement = async () => {
+    const ids = customers.filter((c) => statementSelected[c.id]).map((c) => c.id);
+    if (!ids.length) return toast('error', 'Select at least one customer for the statement.');
+    if (statementFrom && statementTo && statementFrom > statementTo) {
+      return toast('error', 'From date cannot be after To date.');
+    }
+    setSaving(true);
+    const res = await window.api.customers.exportStatementPdf({
+      customerIds: ids, fromDate: statementFrom, toDate: statementTo,
+    });
+    setSaving(false);
+    if (!res.ok) return toast('error', res.error || 'Statement PDF failed.');
+    if (!res.data?.canceled) {
+      toast('success', `Customer statement PDF saved (${res.data.count} customer(s)).`);
+      setStatementOpen(false);
+    }
   };
 
   const sendWhatsApp = async (c) => {
@@ -196,8 +222,14 @@ export default function CustomersPage({ role, onShowToast }) {
             <button onClick={saveSample} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-100 text-sky-900 border-sky-300 hover:bg-sky-200 font-semibold text-sm"><FileDown className="w-4 h-4" /> Sample File</button>
             <button onClick={async () => { const r = await window.api.customers.exportCreditPdf(); if (r.ok && !r.data.canceled) toast('success', 'Credit customers PDF saved.'); else if (!r.ok) toast('error', r.error || 'Export failed.'); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-100 text-rose-900 border-rose-300 hover:bg-rose-200 font-semibold text-sm"><FileDown className="w-4 h-4" /> Udhaar List PDF</button>
             <PaymentsBulk toast={toast} onChanged={load} />
+            <button onClick={() => setStatementOpen(true)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-100 text-teal-900 border-teal-300 hover:bg-teal-200 font-semibold text-sm"><BookOpen className="w-4 h-4" /> Customer Statement PDF</button>
             <button onClick={openReminderAll} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-100 text-violet-900 border border-violet-300 hover:bg-violet-200 font-semibold text-sm"><MessageCircle className="w-4 h-4" /> Send Reminder to All</button>
             <button onClick={openAdd} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm"><Plus className="w-4 h-4" /> Add Customer</button>
+          </div>
+        )}
+        {!isOwner && (
+          <div className="flex flex-wrap gap-2">
+            <PaymentsBulk toast={toast} onChanged={load} />
           </div>
         )}
       </div>
@@ -424,7 +456,7 @@ export default function CustomersPage({ role, onShowToast }) {
       </Modal>
 
       {/* Payment */}
-      <Modal isOpen={payOpen} onClose={() => setPayOpen(false)} title="Payment Entry" subtitle={payCustomer ? `${payCustomer.name} • Pending: ${formatRs(payCustomer.current_balance)}` : ''}>
+      <Modal isOpen={payOpen} onClose={() => setPayOpen(false)} title="Payment Entry" subtitle={payCustomer ? (isOwner ? `${payCustomer.name} • Pending: ${formatRs(payCustomer.current_balance)}` : `${payCustomer.name} • This payment will go for Owner approval and a pending receipt will print.`) : ''}>
         <div className="space-y-4">
           <div><label className={labelCls}>Amount Received (Rs.) *</label><input autoFocus type="number" min="0" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} className={inputCls} placeholder="0" /></div>
           <div className="grid grid-cols-2 gap-4">
@@ -435,12 +467,12 @@ export default function CustomersPage({ role, onShowToast }) {
             <div><label className={labelCls}>Date</label><input type="date" value={payForm.paymentDate} onChange={(e) => setPayForm({ ...payForm, paymentDate: e.target.value })} className={inputCls} /></div>
           </div>
           <div><label className={labelCls}>Note (optional)</label><input value={payForm.note} onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} className={inputCls} placeholder="e.g. Partial payment" /></div>
-          {payCustomer && Number(payForm.amount) > 0 && (
+          {isOwner && payCustomer && Number(payForm.amount) > 0 && (
             <div className="bg-slate-50 rounded-xl px-4 py-3 text-sm flex justify-between"><span className="text-slate-500 font-semibold">Balance after payment</span><span className="font-bold">{formatRs(Number(payCustomer.current_balance) - Number(payForm.amount))}</span></div>
           )}
           <div className="flex justify-end gap-2 pt-2">
             <button onClick={() => setPayOpen(false)} className="px-5 py-2.5 rounded-xl border border-slate-300 font-semibold text-sm">Cancel</button>
-            <button onClick={() => savePayment()} disabled={saving} className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-sm">{saving ? 'Saving...' : 'Save Payment'}</button>
+            <button onClick={() => savePayment()} disabled={saving} className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-sm">{saving ? 'Saving...' : isOwner ? 'Save Payment' : 'Save + Print Pending Receipt'}</button>
           </div>
         </div>
       </Modal>
@@ -493,13 +525,54 @@ export default function CustomersPage({ role, onShowToast }) {
         )}
       </Modal>
 
-      <OwnerPinModal
-        isOpen={payPinOpen}
-        onClose={() => setPayPinOpen(false)}
-        onConfirm={(pin) => savePayment(pin)}
-        busy={saving}
-        message={payCustomer ? `${payCustomer.name} payment of ${formatRs(Number(payForm.amount) || 0)} needs the Owner PIN.` : undefined}
-      />
+      {/* Customer statement PDF */}
+      <Modal isOpen={statementOpen} onClose={() => setStatementOpen(false)}
+        title="Customer Statement PDF"
+        subtitle="Select one or more customers. Each customer gets separate pages with opening balance, every entry and closing balance."
+        maxWidth="max-w-2xl">
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div><label className={labelCls}>From Date (empty = from start)</label>
+              <input type="date" value={statementFrom} onChange={(e) => setStatementFrom(e.target.value)} className={inputCls} /></div>
+            <div><label className={labelCls}>To Date (empty = today)</label>
+              <input type="date" value={statementTo} onChange={(e) => setStatementTo(e.target.value)} className={inputCls} /></div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => { const sel = {}; customers.forEach((c) => { sel[c.id] = true; }); setStatementSelected(sel); }}
+              className="px-4 py-2 rounded-xl bg-teal-100 text-teal-900 border border-teal-300 font-bold text-sm">Select All Customers</button>
+            <button onClick={() => setStatementSelected({})}
+              className="px-4 py-2 rounded-xl bg-rose-100 text-rose-900 border border-rose-300 font-bold text-sm">Clear</button>
+            <span className="text-sm font-semibold text-slate-600 self-center">
+              {Object.values(statementSelected).filter(Boolean).length} selected
+            </span>
+          </div>
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input value={statementSearch} onChange={(e) => setStatementSearch(e.target.value)}
+              placeholder="Search customer..." className={`${inputCls} pl-10`} />
+          </div>
+          <div className="max-h-72 overflow-y-auto space-y-2">
+            {customers
+              .filter((c) => !statementSearch || c.name.toLowerCase().includes(statementSearch.toLowerCase()))
+              .map((c) => (
+                <label key={c.id} className="flex items-center gap-3 bg-slate-50 rounded-xl px-4 py-3 cursor-pointer">
+                  <input type="checkbox" className="w-5 h-5 accent-teal-600" checked={!!statementSelected[c.id]}
+                    onChange={(e) => setStatementSelected({ ...statementSelected, [c.id]: e.target.checked })} />
+                  <span className="flex-1"><b className="text-slate-900">{c.name}</b>
+                    <span className="block text-xs text-slate-500">{c.phone || 'No phone number'}</span></span>
+                  <b className={Number(c.current_balance) > 0 ? 'text-red-600' : 'text-emerald-600'}>{formatRs(c.current_balance)}</b>
+                </label>
+              ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setStatementOpen(false)} className="px-5 py-2.5 rounded-xl border border-slate-300 font-semibold text-sm">Cancel</button>
+            <button onClick={exportStatement} disabled={saving}
+              className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold text-sm">
+              {saving ? 'Making PDF...' : 'Save Statement PDF'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -320,32 +320,6 @@ button:active { transform: scale(0.98); }
   .landing-v4-enter { padding: 15px; font-size: 20px; }
 }
 
-/* ===== Premium dark mode (navy + gold, not plain black) ===== */
-html.dark body { background: #0b1220; }
-html.dark .bg-white { background-color: #141e33 !important; }
-html.dark .bg-slate-50, html.dark .bg-slate-100 { background-color: #0f1830 !important; }
-html.dark .bg-slate-200 { background-color: #1c2947 !important; }
-html.dark .text-slate-900, html.dark .text-slate-800 { color: #f4f1e6 !important; }
-html.dark .text-slate-700, html.dark .text-slate-600 { color: #d7dcea !important; }
-html.dark .text-slate-500, html.dark .text-slate-400 { color: #9fb0cc !important; }
-html.dark .border-slate-200, html.dark .border-slate-100, html.dark .border { border-color: rgba(252,211,77,0.16) !important; }
-html.dark input, html.dark select, html.dark textarea {
-  background-color: #0f1830 !important; color: #f4f1e6 !important;
-  border-color: rgba(252,211,77,0.28) !important;
-}
-html.dark input::placeholder, html.dark textarea::placeholder { color: #7e90b5 !important; }
-html.dark table thead { background-color: #0f1830 !important; }
-html.dark table tbody tr:hover { background-color: rgba(252,211,77,0.06) !important; }
-html.dark .bg-amber-50 { background-color: rgba(245,158,11,0.14) !important; }
-html.dark .bg-red-50 { background-color: rgba(220,38,38,0.16) !important; }
-html.dark .bg-emerald-50, html.dark .bg-green-50 { background-color: rgba(16,185,129,0.14) !important; }
-html.dark .bg-blue-50 { background-color: rgba(59,130,246,0.14) !important; }
-html.dark .text-amber-800, html.dark .text-amber-700 { color: #fcd34d !important; }
-html.dark .text-red-800, html.dark .text-red-700, html.dark .text-red-600 { color: #fca5a5 !important; }
-html.dark .text-emerald-700, html.dark .text-green-700 { color: #6ee7b7 !important; }
-html.dark img { filter: none; }
-html.dark .shadow, html.dark .shadow-lg, html.dark .shadow-xl { box-shadow: 0 18px 40px rgba(0,0,0,0.45) !important; }
-
 /* Consistent premium touches, simple and professional */
 .premium-card { border-radius: 20px; border: 1px solid rgba(217,164,65,0.25); }
 .gold-line { height: 3px; border-radius: 99px; background: linear-gradient(90deg, #d9a441, #f6d488, transparent); }
@@ -363,56 +337,10 @@ button:active:not(:disabled) { transform: scale(0.98); }
   .page-enter, .success-pop, .sales-bar { animation: none; }
 }
 
-
-/* ===== Dark mode clean fix: darker bg, bright titles, no extra colors ===== */
-html.dark body { background: #0a0f1c !important; }
-html.dark main { background: #0d1424 !important; box-shadow: none !important; }
-html.dark .bg-white {
-  background: #16203a !important;
-  border: 1px solid rgba(255,255,255,0.14) !important;
-  box-shadow: none !important;
-}
-html.dark h1, html.dark h2, html.dark h3 { color: #ffffff !important; }
-html.dark .text-blue-600, html.dark .text-blue-700 { color: #93c5fd !important; }
-html.dark .text-emerald-600, html.dark .text-green-600 { color: #6ee7b7 !important; }
-html.dark .text-red-500, html.dark .text-red-600 { color: #fca5a5 !important; }
-html.dark .text-amber-600 { color: #fcd34d !important; }
-html.dark input::placeholder, html.dark textarea::placeholder { color: #a8badd !important; opacity: 1 !important; }
-html.dark select option { background: #16203a; color: #ffffff; }
 /* simple flat graph bars */
 .bar3d-wrap { width: 100%; max-width: 52px; height: 100%; display: flex; align-items: flex-end; }
 .bar3d { width: 100%; min-height: 6px; border-radius: 6px 6px 2px 2px; }
 
-/* Dark mode: every message/button/table text bright */
-html.dark .text-emerald-800, html.dark .text-green-800 { color: #6ee7b7 !important; }
-html.dark .text-blue-900, html.dark .text-blue-800 { color: #bfdbfe !important; }
-html.dark .text-amber-800 { color: #fde68a !important; }
-html.dark .text-red-800 { color: #fecaca !important; }
-html.dark button.bg-white { color: #f4f1e6 !important; }
-html.dark thead th { color: #f4f1e6 !important; }
-html.dark tbody td { color: #e6ebf5; }
-html.dark .bg-blue-50 { background: rgba(59,130,246,0.16) !important; color: #dbeafe !important; }
-html.dark .bg-emerald-50 { background: rgba(16,185,129,0.16) !important; color: #a7f3d0 !important; }
-html.dark .bg-amber-50 { background: rgba(245,158,11,0.16) !important; color: #fde68a !important; }
-html.dark .bg-red-50 { background: rgba(220,38,38,0.16) !important; color: #fecaca !important; }
-/* Bill preview always white bg black text, both themes */
-.receipt-paper, html.dark .receipt-paper { background: #ffffff !important; color: #000000 !important; }
-.receipt-paper *, html.dark .receipt-paper * { color: #000000 !important; border-color: #999 !important; }
-
-html.dark .bg-amber-100 { background:#fde68a !important; color:#451a03 !important; }
-html.dark .bg-emerald-100 { background:#a7f3d0 !important; color:#022c22 !important; }
-html.dark .bg-sky-100 { background:#bae6fd !important; color:#082f49 !important; }
-html.dark .bg-rose-100 { background:#fecdd3 !important; color:#4c0519 !important; }
-
-html.dark .text-emerald-900 { color: #a7f3d0 !important; }
 .cash-drawer-beige { background: #e8dcc3 !important; color: #000000 !important; }
 .cash-drawer-beige * { color: #000000 !important; }
 
-/* Dark: faded colorful buttons keep dark text on light bg */
-html.dark button.bg-emerald-100, html.dark button.bg-emerald-100 * { color: #022c22 !important; }
-html.dark button.bg-sky-100, html.dark button.bg-sky-100 * { color: #082f49 !important; }
-html.dark button.bg-amber-100, html.dark button.bg-amber-100 * { color: #451a03 !important; }
-html.dark button.bg-rose-100, html.dark button.bg-rose-100 * { color: #4c0519 !important; }
-html.dark button.bg-violet-100 { background: #ddd6fe !important; }
-html.dark button.bg-violet-100, html.dark button.bg-violet-100 * { color: #2e1065 !important; }
-html.dark svg text { fill: #f4f1e6; }

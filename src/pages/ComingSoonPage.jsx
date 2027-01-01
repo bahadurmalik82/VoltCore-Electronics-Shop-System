@@ -3,14 +3,14 @@ import { Clock, ArrowLeft } from 'lucide-react';
 
 const PHASE_DETAILS = {
   billing: {
-    title: 'Billing (POS) & 80mm Thermal Print',
+    title: 'Billing (POS) & Bill Printing',
     phase: 'Phase 2',
     items: [
       'Big Wholesale / Retail switch that instantly updates all rates in the bill',
       'Fast search by item name or code (e.g. typing "wire" shows all wire types)',
       'Discount, grand total, amount received, change/balance calculations',
       'Cash or credit payment linked straight to customer ledger',
-      '80mm thermal printer bill output, reprint, and Owner-only cancel with reason',
+      'Bill printing on 58mm / 80mm thermal or A5 / A4 paper, reprint, and Owner-only cancel with reason',
     ],
   },
   customers: {
@@ -50,7 +50,7 @@ const PHASE_DETAILS = {
     items: [
       'Shop Name, Address, and Phone Number printed on bills',
       'Change Owner PIN and Salesman PIN',
-      'Auto-lock time, default low-stock limit, and thermal printer selection',
+      'Auto-lock time, default low-stock limit, printer and paper size selection',
     ],
   },
 };

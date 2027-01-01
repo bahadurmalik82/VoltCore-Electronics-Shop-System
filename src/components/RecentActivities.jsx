@@ -21,7 +21,8 @@ function formatWhen(value) {
   });
 }
 
-export default function RecentActivities({ onShowToast }) {
+export default function RecentActivities({ onShowToast, role }) {
+  const isOwner = role === 'OWNER';
   const [activities, setActivities] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pinOpen, setPinOpen] = useState(false);
@@ -51,6 +52,7 @@ export default function RecentActivities({ onShowToast }) {
         <h2 className="font-bold text-slate-900 flex items-center gap-2">
           <History className="w-5 h-5 text-blue-600" /> Recent Activities — Today
         </h2>
+        {isOwner && (
         <button
           onClick={() => setPinOpen(true)}
           disabled={activities.length === 0}
@@ -58,6 +60,7 @@ export default function RecentActivities({ onShowToast }) {
         >
           <Trash2 className="w-4 h-4" /> Delete History
         </button>
+        )}
       </div>
       {loading ? (
         <p className="p-8 text-center text-sm text-slate-400">Loading...</p>

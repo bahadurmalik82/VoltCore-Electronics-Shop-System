@@ -55,18 +55,18 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
 
   return (
     <div className="p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
-      {isOwner && health && (!health.ok || health.backup.needsUsbBackup) && (
+      {isOwner && health && (!health.ok || health.backup?.needsUsbBackup) && (
         <div className={`rounded-2xl border p-4 text-sm font-semibold ${!health.ok ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
           {!health.ok
             ? 'Warning: database health check found a problem. Please take a backup now and contact support.'
-            : health.backup.daysSinceManualBackup === null
+            : health.backup?.daysSinceManualBackup === null
               ? 'Backup reminder: no manual/USB backup yet. Go to Backup & Restore and copy a backup to USB.'
-              : `Backup reminder: last manual/USB backup was ${health.backup.daysSinceManualBackup} days ago. Please copy a fresh backup to USB.`}
+              : `Backup reminder: last manual/USB backup was ${health.backup?.daysSinceManualBackup} days ago. Please copy a fresh backup to USB.`}
         </div>
       )}
-      {isOwner && health && health.ok && !health.backup.needsUsbBackup && (
+      {isOwner && health && health.ok && !health.backup?.needsUsbBackup && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-semibold text-emerald-800">
-          System healthy: database check passed, {health.counts.bills.toLocaleString()} bills, {health.counts.items.toLocaleString()} items, {health.counts.customers.toLocaleString()} customers saved safely.
+          System healthy: database check passed, {(health.counts?.bills ?? 0).toLocaleString()} bills, {(health.counts?.items ?? 0).toLocaleString()} items, {(health.counts?.customers ?? 0).toLocaleString()} customers saved safely.
         </div>
       )}
       {/* Header */}
@@ -117,7 +117,7 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
           <div className="text-2xl lg:text-3xl font-bold text-slate-900">
             {formatRs(summary?.todaySale ?? 0)}
           </div>
-          <div className="text-xs text-slate-400 mt-2">Active bills created today</div>
+          <div className="text-xs text-slate-400 mt-2">Net of today's returns</div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
@@ -130,7 +130,7 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
           <div className="text-2xl lg:text-3xl font-bold text-slate-900">
             {formatRs(summary?.monthSale ?? 0)}
           </div>
-          <div className="text-xs text-slate-400 mt-2">Current calendar month total</div>
+          <div className="text-xs text-slate-400 mt-2">Net of this month's returns</div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
@@ -175,6 +175,31 @@ export default function DashboardPage({ role, shopInfo, onNavigate, onOpenAddSto
           </div>
         </button>
       </div>
+
+      {isOwner && (summary?.pendingCount > 0 || summary?.openingCashEntered === false) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {summary?.pendingCount > 0 && (
+            <button type="button" onClick={() => onNavigate('pending')}
+              className="text-left bg-amber-50 border border-amber-300 hover:border-amber-400 rounded-2xl p-5 shadow-sm transition">
+              <div className="text-xs uppercase tracking-wider text-amber-700 font-bold">Pending Approvals Waiting</div>
+              <div className="text-2xl font-black text-amber-900 mt-1">
+                {summary.pendingCount} request{summary.pendingCount === 1 ? '' : 's'}
+              </div>
+              <div className="text-sm text-amber-800 mt-1">
+                Pending cash received {formatRs(summary.pendingCashIn ?? 0)} • paid out {formatRs(summary.pendingCashOut ?? 0)}. Tap to approve or reject.
+              </div>
+            </button>
+          )}
+          {summary?.openingCashEntered === false && (
+            <button type="button" onClick={() => onNavigate('reports')}
+              className="text-left bg-red-50 border border-red-300 hover:border-red-400 rounded-2xl p-5 shadow-sm transition">
+              <div className="text-xs uppercase tracking-wider text-red-700 font-bold">Opening Cash Not Entered</div>
+              <div className="text-2xl font-black text-red-900 mt-1">Enter today's opening cash</div>
+              <div className="text-sm text-red-800 mt-1">Daily Cash Closing needs it. Tap to open Reports and enter it there.</div>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Owner-only Stock Value quick banner */}
       {isOwner && (

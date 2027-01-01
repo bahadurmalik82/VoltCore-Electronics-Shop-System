@@ -14,6 +14,8 @@ import SalesmanStockPage from './pages/SalesmanStockPage';
 import LowStockPage from './pages/LowStockPage';
 import SuppliersPage from './pages/SuppliersPage';
 import ComingSoonPage from './pages/ComingSoonPage';
+import PendingApprovalsPage from './pages/PendingApprovalsPage';
+import OpeningCashReminder from './components/OpeningCashReminder';
 import Sidebar from './components/Sidebar';
 import Toast from './components/Toast';
 
@@ -229,7 +231,7 @@ export default function App() {
           />
         )}
 
-        {currentPage === 'items' && (
+        {currentPage === 'items' && role === 'OWNER' && (
           <ItemsPage
             role={role}
             initialTab={itemsInitialTab}
@@ -247,6 +249,8 @@ export default function App() {
         {currentPage === 'low-stock' && <LowStockPage shopInfo={shopInfo} onShowToast={showToast} />}
 
         {currentPage === 'suppliers' && <SuppliersPage role={role} onShowToast={showToast} />}
+
+        {currentPage === 'pending' && <PendingApprovalsPage role={role} onShowToast={showToast} />}
 
         {currentPage === 'reports' && role === 'OWNER' && <ReportsPage onShowToast={showToast} />}
 
@@ -270,11 +274,13 @@ export default function App() {
           currentPage !== 'settings' &&
           currentPage !== 'salesman-stock' &&
           currentPage !== 'low-stock' &&
-          currentPage !== 'suppliers' && (
+          currentPage !== 'suppliers' &&
+          currentPage !== 'pending' && (
             <ComingSoonPage pageId={currentPage} onBack={() => setCurrentPage('dashboard')} />
           )}
       </main>
 
+      <OpeningCashReminder role={role} onShowToast={showToast} />
       <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
   );

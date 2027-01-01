@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { PackagePlus, Search, PackageCheck, PackageX, Upload, FileDown } from 'lucide-react';
-import OwnerPinModal from '../components/OwnerPinModal';
 import { formatQty, todayISO } from '../utils/format';
 
 const inputCls = 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm bg-white';
@@ -13,12 +12,9 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({ itemId: '', quantity: '', purchaseRate: '', supplierName: '', entryDate: todayISO(), note: '' });
-  const [pinOpen, setPinOpen] = useState(false);
   const [categories, setCategories] = useState([]);
   const [itemForm, setItemForm] = useState({ name: '', categoryId: '', newCategory: '', company: '', size: '', quality: '', purchaseRate: '', wholesaleRate: '', retailRate: '', stockQuantity: '', lowStockLimit: '5' });
-  const [itemPinOpen, setItemPinOpen] = useState(false);
   const [importPreview, setImportPreview] = useState(null);
-  const [bulkPinOpen, setBulkPinOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const toast = useCallback((type, message) => onShowToast?.({ type, message }), [onShowToast]);
 
@@ -40,7 +36,7 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
 
   const selected = items.find((i) => String(i.id) === String(form.itemId));
 
-  const submitWithPin = async (ownerPin) => {
+  const submitStock = async () => {
     setSaving(true);
     const res = await window.api.stock.addEntry({
       itemId: Number(form.itemId),
@@ -50,34 +46,30 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
       entryDate: form.entryDate,
       note: form.note,
       updatePurchaseRate: false,
-      ownerPin,
     });
     setSaving(false);
     if (!res.ok) return toast('error', res.error || 'Stock entry was not saved.');
-    setPinOpen(false);
-    toast('success', `${res.data.itemName} added ${formatQty(res.data.addedQuantity)}. New stock: ${formatQty(res.data.newStock)}`);
+    if (res.data?.pending) {
+      toast('success', `Stock entry sent for Owner approval (${res.data.request.reference}). It will be added to stock after approval and cannot be sold before that.`);
+    } else {
+      toast('success', `${res.data.itemName} added ${formatQty(res.data.addedQuantity)}. New stock: ${formatQty(res.data.newStock)}`);
+    }
     setForm({ itemId: '', quantity: '', purchaseRate: '', supplierName: '', entryDate: todayISO(), note: '' });
     setTab('check');
     load();
   };
 
-  const askItemPin = () => {
+  const askItem = () => {
     if (!itemForm.name.trim()) return toast('error', 'Write the item name.');
     if (!itemForm.categoryId && !itemForm.newCategory.trim()) return toast('error', 'Select a category, or write a new category name.');
-    if (isOwner) submitItemWithPin(undefined); else setItemPinOpen(true);
+    submitItem();
   };
 
-  const submitItemWithPin = async (ownerPin) => {
+  const submitItem = async () => {
     setSaving(true);
-    let categoryId = Number(itemForm.categoryId) || null;
-    if (!categoryId && itemForm.newCategory.trim()) {
-      const catRes = await window.api.categories.create({ name: itemForm.newCategory.trim(), ownerPin });
-      if (!catRes.ok) { setSaving(false); return toast('error', catRes.error || 'Category was not created.'); }
-      categoryId = catRes.data.id;
-      setCategories((prev) => [...prev, catRes.data]);
-    }
     const res = await window.api.items.create({
-      categoryId,
+      categoryId: Number(itemForm.categoryId) || null,
+      newCategoryName: itemForm.categoryId ? '' : itemForm.newCategory.trim(),
       name: itemForm.name.trim(),
       company: itemForm.company.trim(),
       size: itemForm.size.trim(),
@@ -87,12 +79,14 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
       retailRate: Number(itemForm.retailRate) || 0,
       stockQuantity: Number(itemForm.stockQuantity) || 0,
       lowStockLimit: Number(itemForm.lowStockLimit) || 5,
-      ownerPin,
     });
     setSaving(false);
     if (!res.ok) return toast('error', res.error || 'Item was not saved.');
-    setItemPinOpen(false);
-    toast('success', `New item added: ${res.data.name} (${res.data.item_code}). Stock: ${formatQty(res.data.stock_quantity)}`);
+    if (res.data?.pending) {
+      toast('success', `New item sent for Owner approval (${res.data.request.reference}). It will appear in stock after approval.`);
+    } else {
+      toast('success', `New item added: ${res.data.name} (${res.data.item_code}). Stock: ${formatQty(res.data.stock_quantity)}`);
+    }
     setItemForm({ name: '', categoryId: '', newCategory: '', company: '', size: '', quality: '', purchaseRate: '', wholesaleRate: '', retailRate: '', stockQuantity: '', lowStockLimit: '5' });
     setTab('check');
     load();
@@ -109,22 +103,25 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
     if (!res.ok) return toast('error', res.error || 'Sample file was not saved.');
     if (!res.data?.canceled) toast('success', 'Sample stock file saved. Fill it in Excel and upload it here.');
   };
-  const runBulkImport = async (ownerPin) => {
+  const runBulkImport = async () => {
     setSaving(true);
-    const res = await window.api.stock.bulkImport({ rows: importPreview.validRows, ownerPin });
+    const res = await window.api.stock.bulkImport({ rows: importPreview.validRows });
     setSaving(false);
     if (!res.ok) return toast('error', res.error || 'Bulk import failed.');
-    setBulkPinOpen(false);
     setImportPreview(null);
-    toast('success', `Bulk import done: ${res.data.created} new items, ${res.data.updated} updated, ${res.data.totalQuantity} total quantity.`);
+    if (res.data?.pending) {
+      toast('success', `Bulk stock import sent for Owner approval (${res.data.request.reference}).`);
+    } else {
+      toast('success', `Bulk import done: ${res.data.created} new items, ${res.data.updated} updated, ${res.data.totalQuantity} total quantity.`);
+    }
     setTab('check');
     load();
   };
 
-  const askPin = () => {
+  const askStock = () => {
     if (!form.itemId) return toast('error', 'Please select an item first.');
     if (!Number(form.quantity) || Number(form.quantity) <= 0) return toast('error', 'Enter a quantity greater than 0.');
-    if (isOwner) submitWithPin(undefined); else setPinOpen(true);
+    submitStock();
   };
 
   return (
@@ -132,7 +129,7 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
       <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2 mb-1">
         <PackagePlus className="w-7 h-7 text-emerald-600" /> Stock
       </h1>
-      <p className="text-sm text-slate-500 mb-6">Check stock without a password. New stock entry needs the Owner PIN.</p>
+      <p className="text-sm text-slate-500 mb-6">Check stock freely. New stock entries go to Pending Approvals and apply after the Owner approves.</p>
 
       <div className="flex gap-2 mb-5">
         {[['check', 'Check Stock'], ['add', 'Add New Stock'], ['new-item', 'Add New Item'], ['bulk', 'Bulk Import']].map(([id, label]) => (
@@ -214,16 +211,16 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
                 <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} className={inputCls} placeholder="Optional" /></div>
             </div>
             <div className="flex justify-end pt-2">
-              <button onClick={askPin} className="flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+              <button onClick={askStock} className="flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
                 <PackagePlus className="w-5 h-5" /> Add Stock
               </button>
             </div>
-            <p className="text-xs text-slate-400 text-right">After this button, an Owner PIN popup will open. The entry will save only after the Owner enters the PIN.</p>
+            <p className="text-xs text-slate-400 text-right">After this button, the entry goes to Pending Approvals. Stock increases only after the Owner approves.</p>
           </div>
         </div>
       ) : tab === 'new-item' ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-6">
-          <p className="text-sm text-slate-500 mb-5">A new item has come to the shop? Add it here. Owner PIN is needed to save.</p>
+          <p className="text-sm text-slate-500 mb-5">A new item has come to the shop? Add it here. It will apply after the Owner approves.</p>
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div><label className={labelCls}>Item Name *</label>
@@ -254,16 +251,16 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div><label className={labelCls}>Opening Stock (quantity now)</label>
-                <input type="number" min="0" value={itemForm.stockQuantity} onChange={(e) => setitemFormFix(e)} className={inputCls} placeholder="0" /></div>
+                <input type="number" min="0" value={itemForm.stockQuantity} onChange={(e) => setItemForm({ ...itemForm, stockQuantity: e.target.value })} className={inputCls} placeholder="0" /></div>
               <div><label className={labelCls}>Low Stock Alert Limit</label>
                 <input type="number" min="0" value={itemForm.lowStockLimit} onChange={(e) => setItemForm({ ...itemForm, lowStockLimit: e.target.value })} className={inputCls} placeholder="5" /></div>
             </div>
             <div className="flex justify-end pt-2">
-              <button onClick={askItemPin} className="flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold">
+              <button onClick={askItem} className="flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold">
                 <PackagePlus className="w-5 h-5" /> Add New Item
               </button>
             </div>
-            <p className="text-xs text-slate-400 text-right">After this button, an Owner PIN popup will open. The item will save only after the Owner enters the PIN.</p>
+            <p className="text-xs text-slate-400 text-right">After this button, the item goes to Pending Approvals and appears in stock after the Owner approves.</p>
           </div>
         </div>
       ) : null}
@@ -313,7 +310,7 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
               {importPreview.validRows.length > 100 && <p className="text-xs text-slate-400 mt-2">Showing first 100 of {importPreview.validRows.length} items. All will be imported.</p>}
               <div className="flex justify-end gap-2 mt-5">
                 <button onClick={() => setImportPreview(null)} className="px-5 py-3 rounded-xl border border-slate-300 font-bold text-sm">Cancel</button>
-                <button onClick={() => (isOwner ? runBulkImport(undefined) : setBulkPinOpen(true))} disabled={saving || importPreview.validRows.length === 0}
+                <button onClick={runBulkImport} disabled={saving || importPreview.validRows.length === 0}
                   className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm">
                   {saving ? 'Importing...' : `Import ${importPreview.validRows.length} Items`}
                 </button>
@@ -323,27 +320,6 @@ export default function SalesmanStockPage({ role, onShowToast, initialTab = 'che
         </div>
       )}
 
-      <OwnerPinModal
-        isOpen={bulkPinOpen}
-        onClose={() => setBulkPinOpen(false)}
-        onConfirm={runBulkImport}
-        busy={saving}
-        message={importPreview ? `Importing ${importPreview.validRows.length} items needs the Owner PIN.` : undefined}
-      />
-      <OwnerPinModal
-        isOpen={itemPinOpen}
-        onClose={() => setItemPinOpen(false)}
-        onConfirm={submitItemWithPin}
-        busy={saving}
-        message={itemForm.name ? `Adding new item "${itemForm.name}" needs the Owner PIN.` : undefined}
-      />
-      <OwnerPinModal
-        isOpen={pinOpen}
-        onClose={() => setPinOpen(false)}
-        onConfirm={submitWithPin}
-        busy={saving}
-        message={selected ? `${selected.name} — adding ${form.quantity} needs the Owner PIN.` : undefined}
-      />
     </div>
   );
 }

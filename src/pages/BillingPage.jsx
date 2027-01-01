@@ -31,6 +31,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
   const [cart, setCart] = useState([]);
   const [discount, setDiscount] = useState('');
   const [amountReceived, setAmountReceived] = useState('');
+  const [receivedMethod, setReceivedMethod] = useState('CASH'); // 'CASH' | 'BANK'
   const [customerId, setCustomerId] = useState('');
   const [savingBill, setSavingBill] = useState(false);
 
@@ -58,7 +59,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
   const [historyType, setHistoryType] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [returnsList, setReturnsList] = useState([]);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = (() => { const d = new Date(); const pad = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })();
   const todayBillsCount = historyBills.filter((b) => String(b.created_at).slice(0, 10) === todayStr).length;
 
   // Cancel Bill Modal (Owner only)
@@ -66,6 +67,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelError, setCancelError] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [cancelRefundMethod, setCancelRefundMethod] = useState('CASH');
 
   const loadCustomers = useCallback(async () => {
     const res = await window.api.customers.quickList('');
@@ -251,6 +253,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
     setCart([]);
     setDiscount('');
     setAmountReceived('');
+    setReceivedMethod('CASH');
     setCustomerId('');
     setPaymentType('CASH');
     setItemQuery('');
@@ -332,6 +335,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
           customerId: customerId ? Number(customerId) : null,
           discount: discountNum,
           amountReceived: receivedNum,
+          receivedMethod,
           items: cart.map((l) => ({
             itemId: l.itemId,
             quantity: Number(l.quantity),
@@ -377,6 +381,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
       customerId,
       billType,
       isOwner,
+      receivedMethod,
       onShowToast,
       clearBill,
     ]
@@ -463,6 +468,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
       const res = await window.api.bills.cancel({
         billId: cancelTarget.id,
         reason: cancelReason,
+        refundMethod: cancelRefundMethod,
       });
       if (!res.ok) {
         setCancelError(res.error || 'Could not cancel bill.');
@@ -782,7 +788,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
 
               <div className="bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between">
                 <span className="text-sm font-bold uppercase tracking-wider text-slate-300">
-                  Grand Total
+                  Last Total (Grand Total)
                 </span>
                 <span className="text-2xl lg:text-3xl font-extrabold">{formatRs(grandTotal)}</span>
               </div>
@@ -846,7 +852,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
                   <option value="">-- Choose Customer --</option>
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name} {c.phone ? `(${c.phone})` : ''} — Bal: {formatRs(c.current_balance)}
+                      {c.name} {c.phone ? `(${c.phone})` : ''}{isOwner && c.current_balance !== null && c.current_balance !== undefined ? ` — Bal: ${formatRs(c.current_balance)}` : ''}
                     </option>
                   ))}
                 </select>
@@ -879,6 +885,25 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
                   placeholder={paymentType === 'UDHAAR' ? '0 (optional partial pay)' : '0'}
                   className="w-full px-4 py-3 rounded-xl border border-slate-300 text-lg font-bold text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+                <div className="grid grid-cols-2 gap-2.5 mt-2.5">
+                  {[['CASH', 'Received in Cash'], ['BANK', 'Received in Bank']].map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setReceivedMethod(value)}
+                      className={`py-2.5 rounded-xl font-bold text-sm border-2 transition ${
+                        receivedMethod === value
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  Bank receipts do not add to drawer cash in Daily Cash Closing.
+                </p>
               </div>
 
               <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
@@ -1222,6 +1247,22 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
             />
           </div>
+          <div>
+            <label className="block text-sm font-semibold text-slate-700 mb-1">
+              Refund Given By
+            </label>
+            <select
+              value={cancelRefundMethod}
+              onChange={(e) => setCancelRefundMethod(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-500"
+            >
+              <option value="CASH">Cash refund from drawer</option>
+              <option value="BANK">Bank refund</option>
+            </select>
+            <p className="text-[11px] text-slate-400 mt-1.5">
+              If this bill was made on an earlier day, the refund is subtracted in today's Daily Cash Closing.
+            </p>
+          </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -1241,7 +1282,7 @@ export default function BillingPage({ role, shopInfo, onShowToast }) {
         </form>
       </Modal>
 
-      {/* 80mm Thermal Receipt Preview Modal */}
+      {/* Bill Preview Modal (pieces) */}
       <ReceiptModal
         bill={previewBill}
         role={role}

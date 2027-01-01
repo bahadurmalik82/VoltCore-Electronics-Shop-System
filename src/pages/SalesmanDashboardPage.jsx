@@ -1,14 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { Receipt, PackagePlus, HandCoins, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Receipt, PackagePlus, HandCoins, AlertTriangle, ArrowRight, ClipboardCheck } from 'lucide-react';
 import RecentActivities from '../components/RecentActivities';
 
 export default function SalesmanDashboardPage({ shopInfo, onNavigate, onShowToast }) {
   const [lowCount, setLowCount] = useState(null);
+  const [pendingCount, setPendingCount] = useState(null);
   useEffect(() => {
     (async () => {
       try {
         const res = await window.api.lowStock.list();
         if (res.ok) setLowCount((res.data || []).length);
+        const pRes = await window.api.pending.summary();
+        if (pRes.ok) setPendingCount(pRes.data?.count || 0);
       } catch (_) { /* badge optional */ }
     })();
   }, []);
@@ -25,6 +28,11 @@ export default function SalesmanDashboardPage({ shopInfo, onNavigate, onShowToas
     {
       id: 'customers', title: 'Customer Payment', sub: 'Take payment when a customer pays back credit',
       icon: HandCoins, cls: 'bg-amber-500 hover:bg-amber-600',
+    },
+    {
+      id: 'pending', title: 'Pending Approvals',
+      sub: pendingCount === null ? 'Your entries waiting for Owner approval' : pendingCount === 0 ? 'Nothing is waiting for approval' : `${pendingCount} entr${pendingCount === 1 ? 'y is' : 'ies are'} waiting for Owner approval`,
+      icon: ClipboardCheck, cls: 'bg-violet-600 hover:bg-violet-700', badge: pendingCount,
     },
     {
       id: 'low-stock', title: 'Low Stock Alert', sub: lowCount === null ? 'Items that are running low' : `${lowCount} items are running low`,
@@ -66,9 +74,9 @@ export default function SalesmanDashboardPage({ shopInfo, onNavigate, onShowToas
         })}
       </div>
       <p className="text-center text-sm text-slate-400 mt-8">
-        Stock entry and customer payment need the Owner PIN.
+        Stock entries and customer payments go to Pending Approvals. They apply only after the Owner approves.
       </p>
-      <RecentActivities onShowToast={onShowToast} />
+      <RecentActivities onShowToast={onShowToast} role="SALESMAN" />
     </div>
   );
 }

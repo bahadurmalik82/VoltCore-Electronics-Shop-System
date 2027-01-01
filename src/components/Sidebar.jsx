@@ -1,6 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { logoWhite } from '../assets/logo.js';
-import ThemeToggle from './ThemeToggle';
 import {
   LayoutDashboard,
   Package,
@@ -16,6 +15,7 @@ import {
   PackagePlus,
   AlertTriangle,
   Truck,
+  ClipboardCheck,
 } from 'lucide-react';
 
 const SALESMAN_NAV_ITEMS = [
@@ -25,6 +25,7 @@ const SALESMAN_NAV_ITEMS = [
   { id: 'customers', label: 'Customers & Ledger', icon: Users, active: true },
   { id: 'low-stock', label: 'Low Stock Alert', icon: AlertTriangle, active: true },
   { id: 'suppliers', label: 'Suppliers', icon: Truck, active: true },
+  { id: 'pending', label: 'Pending Approvals', icon: ClipboardCheck, active: true, badge: true },
 ];
 
 const NAV_ITEMS = [
@@ -33,6 +34,7 @@ const NAV_ITEMS = [
   { id: 'billing', label: 'Billing (POS)', icon: Receipt, active: true },
   { id: 'customers', label: 'Customers & Ledger', icon: Users, active: true },
   { id: 'suppliers', label: 'Suppliers', icon: Truck, active: true },
+  { id: 'pending', label: 'Pending Approvals', icon: ClipboardCheck, active: true, badge: true },
   { id: 'reports', label: 'Reports', icon: BarChart3, active: true, ownerOnly: true },
   { id: 'backups', label: 'Backup & Restore', icon: HardDriveDownload, active: true, ownerOnly: true },
   { id: 'settings', label: 'Settings', icon: Settings, active: true, ownerOnly: true },
@@ -40,6 +42,19 @@ const NAV_ITEMS = [
 
 export default function Sidebar({ currentPage, onNavigate, role, shopName, onLock }) {
   const isOwner = role === 'OWNER';
+  const [pendingCount, setPendingCount] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      window.api?.pending?.summary?.()
+        .then((res) => { if (alive && res?.ok) setPendingCount(res.data?.count || 0); })
+        .catch(() => {});
+    };
+    load();
+    const t = setInterval(load, 15000);
+    return () => { alive = false; clearInterval(t); };
+  }, [currentPage, role]);
 
   return (
     <aside className="sidebar-premium w-64 shrink-0 text-slate-100 flex flex-col my-3 ml-3 rounded-[26px] overflow-hidden shadow-2xl shadow-slate-900/30">
@@ -71,6 +86,11 @@ export default function Sidebar({ currentPage, onNavigate, role, shopName, onLoc
             >
               <Icon className="w-5 h-5 shrink-0" />
               <span className="truncate flex-1">{item.label}</span>
+              {item.badge && pendingCount > 0 && (
+                <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-red-500 text-white shrink-0">
+                  {pendingCount}
+                </span>
+              )}
               {!item.active && (
                 <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
                   {item.phase}
@@ -101,11 +121,10 @@ export default function Sidebar({ currentPage, onNavigate, role, shopName, onLoc
           </div>
         </div>
 
-        <ThemeToggle />
         <button
           type="button"
           onClick={onLock}
-          className="theme-toggle-anim w-full flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-red-500/30 to-rose-500/20 hover:from-red-500 hover:to-rose-500 border border-red-300/40 text-red-100 hover:text-white font-bold text-sm shadow-lg shadow-black/30"
+          className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-red-500/30 to-rose-500/20 hover:from-red-500 hover:to-rose-500 border border-red-300/40 text-red-100 hover:text-white font-bold text-sm shadow-lg shadow-black/30"
         >
           <Lock className="w-4 h-4" />
           Lock Screen

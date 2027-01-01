@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Settings, Store, Printer, KeyRound, Save, Plus, Trash2, Info, Receipt, ShieldCheck } from 'lucide-react';
-import { logo } from '../assets/logo.js';
 
 const inputCls = 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm bg-white';
 const labelCls = 'block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5';
@@ -25,6 +24,10 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
   const [printers, setPrinters] = useState([]);
   const [saving, setSaving] = useState(false);
   const [pinForm, setPinForm] = useState({ role: 'SALESMAN', currentOwnerPin: '', newPin: '', confirmPin: '' });
+  const [totp, setTotp] = useState({ enabled: false, setupInProgress: false });
+  const [totpPin, setTotpPin] = useState('');
+  const [totpSecret, setTotpSecret] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const toast = useCallback((type, message) => onShowToast?.({ type, message }), [onShowToast]);
 
   const loadPrinters = useCallback(async () => {
@@ -38,6 +41,8 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
       if (sRes.ok) setForm({ ...sRes.data, shopPhones: sRes.data.shopPhones?.length ? sRes.data.shopPhones : [sRes.data.shopPhone || ''] });
       else toast('error', sRes.error || 'Could not load settings.');
       loadPrinters();
+      const tRes = await window.api.totp.status();
+      if (tRes.ok) setTotp(tRes.data);
     })();
   }, [toast, loadPrinters]);
 
@@ -56,7 +61,28 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
     if (!(await save())) return;
     const res = await window.api.print.testPage();
     if (!res.ok) return toast('error', res.error || 'Test print failed. Check the printer connection.');
-    if (res.data?.success) toast('success', 'Test page sent to printer.');
+    toast('success', 'Test page sent to printer.');
+  };
+
+  const totpBegin = async () => {
+    const res = await window.api.totp.beginSetup({ ownerPin: totpPin });
+    if (!res.ok) return toast('error', res.error || 'Could not start setup.');
+    setTotpSecret(res.data.secret);
+    toast('success', 'Secret key created. Add it in your authenticator app, then enter the 6-digit code.');
+  };
+  const totpEnable = async () => {
+    const res = await window.api.totp.enable({ code: totpCode.trim() });
+    if (!res.ok) return toast('error', res.error || 'Code did not match.');
+    setTotp({ enabled: true, setupInProgress: false });
+    setTotpSecret(''); setTotpCode(''); setTotpPin('');
+    toast('success', 'One-time approval codes are ON. The Salesman can now approve with a code you give by call or WhatsApp.');
+  };
+  const totpDisable = async () => {
+    const res = await window.api.totp.disable({ ownerPin: totpPin });
+    if (!res.ok) return toast('error', res.error || 'Could not switch off codes.');
+    setTotp({ enabled: false, setupInProgress: false });
+    setTotpSecret(''); setTotpCode(''); setTotpPin('');
+    toast('success', 'One-time approval codes are OFF.');
   };
 
   const changePin = async () => {
@@ -139,17 +165,17 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
       </div>
 
       <div className="bg-white rounded-3xl border border-slate-200 p-6 mb-5 shadow-sm">
-        <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4"><Printer className="w-5 h-5 text-blue-600" /> Thermal Printer (80mm)</h2>
+        <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4"><Printer className="w-5 h-5 text-blue-600" /> Printer & Paper (All Printers)</h2>
         <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-5 text-sm text-blue-900">
           <p className="font-bold flex items-center gap-2 mb-2"><Info className="w-4 h-4" /> How to connect the printer</p>
           <ol className="list-decimal ml-5 space-y-1">
-            <li>Connect the 80mm thermal printer to this computer with the USB cable and turn it on.</li>
-            <li>Install the printer driver in Windows (the CD or file that came with the printer).</li>
-            <li>Click <b>Refresh Printers</b> below, then select your printer from the list.</li>
-            <li>Click <b>Save &amp; Test Print</b>. A small test page will print if everything is correct.</li>
+            <li>Connect the printer to this computer (USB or Wi-Fi) and turn it on. Any printer works: 58mm / 80mm thermal, or a normal A5 / A4 printer.</li>
+            <li>Install the printer driver in Windows first (the CD or file that came with the printer). Without the Windows driver, this software cannot print.</li>
+            <li>Click <b>Refresh Printers</b> below, select your printer, and choose the correct <b>Paper Size</b>.</li>
+            <li>Click <b>Save &amp; Test Print</b>. A test page will print if everything is correct.</li>
           </ol>
           <p className="font-bold mt-3 mb-1">How to print bills</p>
-          <p>Make the bill in <b>Billing (POS)</b> and press <b>Save &amp; Print Bill</b> (or the <b>F9</b> key). The bill prints directly on this printer. Old bills can be printed again from <b>Bill History &amp; Reprint</b> on the billing page.</p>
+          <p>Make the bill in <b>Billing (POS)</b> and press <b>Save &amp; Print Bill</b> (or the <b>F9</b> key). Long bills print in pieces (see Items Per Piece below). Each piece is a separate print job, so a printer with an auto-cutter cuts between pieces. Auto-cut works only if your printer supports it; other printers print the pieces one after another. Old bills can be printed again from <b>Bill History &amp; Reprint</b>.</p>
         </div>
         <label className={labelCls}>Bill Printer</label>
         <div className="flex gap-2">
@@ -163,9 +189,29 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
         </div>
         <p className="text-xs text-slate-400 mt-2">
           {printers.length === 0
-            ? 'No printer found yet. Connect the printer by USB, install its driver in Windows, then click Refresh Printers.'
-            : 'Select your 80mm thermal printer. Bills will print directly on it, with no print window.'}
+            ? 'No printer found yet. Connect the printer, install its driver in Windows, then click Refresh Printers.'
+            : 'Bills, return slips and pending receipts will print directly on the selected printer and paper size.'}
         </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+          <div>
+            <label className={labelCls}>Paper Size</label>
+            <select value={form.paperSize || '80MM'} onChange={(e) => setForm({ ...form, paperSize: e.target.value })} className={inputCls}>
+              <option value="58MM">58mm Thermal Roll</option>
+              <option value="80MM">80mm Thermal Roll</option>
+              <option value="A5">A5 Paper</option>
+              <option value="A4">A4 Paper</option>
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Items Per Printed Piece</label>
+            <input type="number" min="0" max="50" value={form.itemsPerPiece ?? 10}
+              onChange={(e) => setForm({ ...form, itemsPerPiece: e.target.value })} className={inputCls} />
+            <p className="text-xs text-slate-400 mt-1">
+              Default 10. A 43-item bill prints as 5 pieces (10, 10, 10, 10, 3) but stays one bill in the system.
+              Write 0 to switch piece printing off.
+            </p>
+          </div>
+        </div>
         <div className="flex justify-end mt-5">
           <button onClick={testPrint} disabled={saving} className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-sm">
             <Printer className="w-4 h-4" /> Save &amp; Test Print
@@ -176,8 +222,6 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
       <div className="bg-white rounded-3xl border border-slate-200 p-6 mb-5 shadow-sm">
         <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-5"><Receipt className="w-5 h-5 text-blue-600" /> Bill &amp; System Options</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Toggle label="Print logo on bill" help="M. Yasir logo at the top-left corner of every printed bill."
-            value={form.receiptShowLogo !== false} onChange={(v) => setForm({ ...form, receiptShowLogo: v })} />
           <Toggle label="Auto print after saving bill" help="Bill prints by itself when Save & Print is pressed."
             value={form.autoPrintBill !== false} onChange={(v) => setForm({ ...form, autoPrintBill: v })} />
           <Toggle label="Salesman can give discount" help="Off means only the Owner can give discount on a bill."
@@ -217,7 +261,7 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
 
       <div className="bg-white rounded-3xl border border-slate-200 p-6 mb-5 shadow-sm">
         <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-2"><ShieldCheck className="w-5 h-5 text-blue-600" /> Cloud / Email Backup</h2>
-        <p className="text-sm text-slate-500 mb-3">Offline mode mein cloud backup nahi ho sakta, internet lazmi hai. Sham ko thori der net connect karke backup file apne email par bhej sakte hain. Apna email yahan likh dein, Backup page par yehi email dikhega.</p>
+        <p className="text-sm text-slate-500 mb-3">Cloud backup needs internet for a short time. Connect the internet in the evening and send the backup file to your email from the Backup page. Write your email here; the Backup page will show this email.</p>
         <label className={labelCls}>Backup Email</label>
         <input value={form.backupEmail || ''} placeholder="yourname@gmail.com" onChange={(e) => setForm({ ...form, backupEmail: e.target.value })} className={inputCls} />
         <div className="flex justify-end mt-4">
@@ -225,6 +269,54 @@ export default function SettingsPage({ onShowToast, onSettingsSaved }) {
             <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Email'}
           </button>
         </div>
+      </div>
+
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 mb-5 shadow-sm">
+        <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-2"><KeyRound className="w-5 h-5 text-blue-600" /> One-Time Approval Codes</h2>
+        <p className="text-sm text-slate-500 mb-3">
+          When you are not in the shop, the Salesman can approve pending entries with a 6-digit code
+          from an authenticator app on your phone (Google Authenticator or Microsoft Authenticator).
+          You read the code to the Salesman on call or WhatsApp. Each code works only once,
+          and your Owner PIN is never shared.
+          {' '}<b className={totp.enabled ? 'text-emerald-600' : 'text-red-600'}>{totp.enabled ? 'Status: ON' : 'Status: OFF'}</b>
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div><label className={labelCls}>Owner PIN (to start setup or switch off)</label>
+            <input type="password" inputMode="numeric" maxLength={6} value={totpPin}
+              onChange={(e) => setTotpPin(e.target.value.replace(/\D/g, ''))} className={inputCls} placeholder="••••" /></div>
+          <div className="flex items-end gap-2">
+            <button onClick={totpBegin} disabled={totpPin.length < 4}
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-sm">
+              {totp.enabled ? 'Make New Secret Key' : 'Start Setup'}
+            </button>
+            {totp.enabled && (
+              <button onClick={totpDisable} disabled={totpPin.length < 4}
+                className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold text-sm">
+                Switch Off
+              </button>
+            )}
+          </div>
+        </div>
+        {totpSecret && (
+          <div className="mt-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3">
+            <p className="text-sm text-amber-900">
+              1. Open the authenticator app on your phone, tap <b>+</b>, choose <b>Enter a setup key</b>.<br />
+              2. Account name: <b>Malik Yasir Electronics</b>. Secret key (type it exactly):
+            </p>
+            <div className="font-mono font-black text-lg tracking-wider bg-white border border-amber-300 rounded-xl px-4 py-3 break-all">{totpSecret}</div>
+            <p className="text-sm text-amber-900">3. Enter the 6-digit code shown in the app to switch codes ON:</p>
+            <div className="flex flex-wrap gap-2">
+              <input value={totpCode} onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                inputMode="numeric" placeholder="6-digit code"
+                className="w-44 text-center text-xl tracking-[0.35em] font-black px-4 py-3 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              <button onClick={totpEnable} disabled={totpCode.length !== 6}
+                className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm">
+                Verify & Switch ON
+              </button>
+            </div>
+            <p className="text-xs text-amber-700">Keep the secret key private. Anyone with this key can make approval codes.</p>
+          </div>
+        )}
       </div>
 
       <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">

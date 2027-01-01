@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Truck, Plus, Search, Pencil, Trash2, Upload, FileDown, Phone, MapPin } from 'lucide-react';
 import Modal from '../components/Modal';
-import OwnerPinModal from '../components/OwnerPinModal';
 import { SupplierLedgerModal } from '../components/ExtrasSections';
 import { formatRs } from '../utils/format';
 import { BookOpen } from 'lucide-react';
@@ -18,7 +17,7 @@ export default function SuppliersPage({ role, onShowToast }) {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [importPreview, setImportPreview] = useState(null);
-  const [pinAction, setPinAction] = useState(null); // function(ownerPin)
+  const [ledgerPreview, setLedgerPreview] = useState(null);
   const [saving, setSaving] = useState(false);
   const [ledgerSupplier, setLedgerSupplier] = useState(null);
   const toast = useCallback((type, message) => onShowToast?.({ type, message }), [onShowToast]);
@@ -30,27 +29,28 @@ export default function SuppliersPage({ role, onShowToast }) {
   }, [search, toast]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
-  const withPin = (fn) => { if (isOwner) fn(undefined); else setPinAction(() => fn); };
-
-  const saveSupplier = (ownerPin) => withPin(async (pin) => {
+  const saveSupplier = async () => {
     setSaving(true);
-    const payload = { ...form, ownerPin: pin ?? ownerPin };
     const res = editing
-      ? await window.api.suppliers.update({ ...payload, id: editing.id })
-      : await window.api.suppliers.create(payload);
+      ? await window.api.suppliers.update({ ...form, id: editing.id })
+      : await window.api.suppliers.create({ ...form });
     setSaving(false);
     if (!res.ok) return toast('error', res.error || 'Supplier was not saved.');
     setFormOpen(false);
-    toast('success', editing ? 'Supplier updated.' : `Supplier added: ${res.data.name}`);
+    if (res.data?.pending) {
+      toast('success', `New supplier sent for Owner approval (${res.data.request.reference}).`);
+    } else {
+      toast('success', editing ? 'Supplier updated.' : `Supplier added: ${res.data.name}`);
+    }
     load();
-  });
+  };
 
-  const removeSupplier = (s) => withPin(async (pin) => {
-    const res = await window.api.suppliers.remove({ id: s.id, ownerPin: pin });
+  const removeSupplier = async (s) => {
+    const res = await window.api.suppliers.remove({ id: s.id });
     if (!res.ok) return toast('error', res.error || 'Supplier was not deleted.');
     toast('success', `${s.name} deleted.`);
     load();
-  });
+  };
 
   const pickFile = async () => {
     const res = await window.api.suppliers.pickImportFile();
@@ -62,15 +62,43 @@ export default function SuppliersPage({ role, onShowToast }) {
     if (!res.ok) return toast('error', res.error || 'Sample file was not saved.');
     if (!res.data?.canceled) toast('success', 'Sample suppliers file saved. Fill it in Excel and upload it here.');
   };
-  const runBulk = () => withPin(async (pin) => {
+  const runBulk = async () => {
     setSaving(true);
-    const res = await window.api.suppliers.bulkImport({ rows: importPreview.validRows, ownerPin: pin });
+    const res = await window.api.suppliers.bulkImport({ rows: importPreview.validRows });
     setSaving(false);
     if (!res.ok) return toast('error', res.error || 'Bulk import failed.');
     setImportPreview(null);
-    toast('success', `Suppliers import done: ${res.data.created} new, ${res.data.updated} updated.`);
+    if (res.data?.pending) {
+      toast('success', `Supplier import sent for Owner approval (${res.data.request.reference}).`);
+    } else {
+      toast('success', `Suppliers import done: ${res.data.created} new, ${res.data.updated} updated.`);
+    }
     load();
-  });
+  };
+
+  const pickLedgerFile = async () => {
+    const res = await window.api.suppliers.pickLedgerFile();
+    if (!res.ok) return toast('error', res.error || 'File could not be read.');
+    if (!res.data?.canceled) setLedgerPreview(res.data);
+  };
+  const saveLedgerSample = async () => {
+    const res = await window.api.suppliers.saveLedgerSampleCsv();
+    if (!res.ok) return toast('error', res.error || 'Sample file was not saved.');
+    if (!res.data?.canceled) toast('success', 'Sample ledger history file saved. Fill it in Excel and upload it here.');
+  };
+  const runLedgerBulk = async () => {
+    setSaving(true);
+    const res = await window.api.suppliers.bulkImportLedger({ rows: ledgerPreview.validRows });
+    setSaving(false);
+    if (!res.ok) return toast('error', res.error || 'Ledger history import failed.');
+    setLedgerPreview(null);
+    if (res.data?.pending) {
+      toast('success', `Ledger history import sent for Owner approval (${res.data.request.reference}).`);
+    } else {
+      toast('success', `Ledger history imported: ${res.data.done} entries added, ${res.data.skipped} skipped.`);
+    }
+    load();
+  };
 
   return (
     <div className="p-6 max-w-[1100px] mx-auto">
@@ -90,6 +118,12 @@ export default function SuppliersPage({ role, onShowToast }) {
           </button>
           <button onClick={pickFile} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-100 text-sky-900 border-sky-300 hover:bg-sky-200 font-semibold text-sm">
             <Upload className="w-4 h-4" /> Bulk Import
+          </button>
+          <button onClick={saveLedgerSample} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-100 text-emerald-900 border-emerald-300 hover:bg-emerald-200 font-semibold text-sm">
+            <FileDown className="w-4 h-4" /> Ledger Sample
+          </button>
+          <button onClick={pickLedgerFile} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-100 text-violet-900 border border-violet-300 hover:bg-violet-200 font-semibold text-sm">
+            <BookOpen className="w-4 h-4" /> Import Ledger History
           </button>
           <button onClick={() => { setEditing(null); setForm(emptyForm); setFormOpen(true); }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm">
@@ -123,9 +157,13 @@ export default function SuppliersPage({ role, onShowToast }) {
                 <td className="px-5 py-3.5"><div className="flex justify-end gap-1.5">
                   <button onClick={() => setLedgerSupplier(s)} title="Supplier Ledger"
                     className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold text-xs"><BookOpen className="w-4 h-4" /> Ledger</button>
-                  <button onClick={() => { setEditing(s); setForm({ name: s.name, phone: s.phone, address: s.address, city: s.city, note: s.note }); setFormOpen(true); }}
-                    className="p-2 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"><Pencil className="w-4 h-4" /></button>
-                  <button onClick={() => removeSupplier(s)} className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100"><Trash2 className="w-4 h-4" /></button>
+                  {isOwner && (
+                    <>
+                      <button onClick={() => { setEditing(s); setForm({ name: s.name, phone: s.phone, address: s.address, city: s.city, note: s.note }); setFormOpen(true); }}
+                        className="p-2 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"><Pencil className="w-4 h-4" /></button>
+                      <button onClick={() => removeSupplier(s)} className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100"><Trash2 className="w-4 h-4" /></button>
+                    </>
+                  )}
                 </div></td>
               </tr>
             ))}</tbody>
@@ -191,13 +229,65 @@ export default function SuppliersPage({ role, onShowToast }) {
         )}
       </Modal>
 
-      <OwnerPinModal
-        isOpen={!!pinAction}
-        onClose={() => setPinAction(null)}
-        onConfirm={(pin) => { const fn = pinAction; setPinAction(null); fn(pin); }}
-        busy={saving}
-        message="This change needs the Owner PIN."
-      />
+      <Modal isOpen={!!ledgerPreview} onClose={() => setLedgerPreview(null)} title="Import Ledger History Preview"
+        subtitle={ledgerPreview ? `${ledgerPreview.fileName} • ${ledgerPreview.validCount} entries ready, ${ledgerPreview.invalidCount} rows cannot be imported` : ''}
+        maxWidth="max-w-3xl">
+        {ledgerPreview && (
+          <div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4 text-sm">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3">
+                <div className="text-xs font-bold uppercase text-emerald-700">Entries Ready</div>
+                <div className="text-lg font-bold text-slate-900">{ledgerPreview.validCount}</div>
+              </div>
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3">
+                <div className="text-xs font-bold uppercase text-amber-700">Goods Taken Total</div>
+                <div className="text-lg font-bold text-slate-900">{formatRs(ledgerPreview.goodsTotal)}</div>
+              </div>
+              <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3">
+                <div className="text-xs font-bold uppercase text-sky-700">Payments Given Total</div>
+                <div className="text-lg font-bold text-slate-900">{formatRs(ledgerPreview.paymentsTotal)}</div>
+              </div>
+            </div>
+            {ledgerPreview.invalidCount > 0 && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 mb-4 text-sm text-red-800">
+                <p className="font-bold">{ledgerPreview.invalidCount} row(s) will be skipped:</p>
+                <ul className="list-disc pl-5 mt-1 max-h-28 overflow-y-auto">
+                  {ledgerPreview.invalidRows.slice(0, 20).map((r) => (
+                    <li key={r.rowNumber}>Row {r.rowNumber}: {r.problem}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="border border-slate-200 rounded-xl overflow-auto max-h-[320px]">
+              <table className="w-full text-sm">
+                <thead><tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-2.5 font-bold">Supplier</th><th className="px-4 py-2.5 font-bold">Entry</th>
+                  <th className="px-4 py-2.5 font-bold text-right">Amount</th><th className="px-4 py-2.5 font-bold">Method</th>
+                  <th className="px-4 py-2.5 font-bold">Date</th>
+                </tr></thead>
+                <tbody>{ledgerPreview.validRows.slice(0, 100).map((r, i) => (
+                  <tr key={i} className="border-t border-slate-100">
+                    <td className="px-4 py-2.5 font-semibold">{r.matchedName}</td>
+                    <td className="px-4 py-2.5">{r.entryTypeLabel}</td>
+                    <td className="px-4 py-2.5 text-right font-bold">{formatRs(r.amount)}</td>
+                    <td className="px-4 py-2.5">{r.method === 'BANK' ? 'Bank' : 'Cash'}</td>
+                    <td className="px-4 py-2.5">{r.date}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <p className="text-xs text-slate-500 mt-3">Every row is saved as a separate entry, even if supplier, amount and date are the same.</p>
+            <div className="flex justify-end gap-2 mt-5">
+              <button onClick={() => setLedgerPreview(null)} className="px-5 py-2.5 rounded-xl border border-slate-300 font-semibold text-sm">Cancel</button>
+              <button onClick={runLedgerBulk} disabled={saving || ledgerPreview.validCount === 0}
+                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm">
+                {saving ? 'Importing...' : isOwner ? `Import ${ledgerPreview.validCount} Entries` : 'Send for Owner Approval'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
     </div>
   );
 }
