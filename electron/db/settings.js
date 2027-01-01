@@ -1,4 +1,4 @@
-const { getDb, runTransaction, toPlain } = require('./database');
+const { getDb, runTransaction, toPlain, toPlainAll } = require('./database');
 const { validatePinFormat, hashPin, verifyPinHash } = require('./auth');
 
 const KEYS = {
@@ -47,7 +47,10 @@ function getAllSettings() {
   };
 }
 
-function updateSettings(payload = {}) {
+function updateSettings(input = {}) {
+  // Partial updates keep existing values (counter laptops do not send
+  // printer fields; those are per-laptop and must not overwrite shared DB).
+  const payload = { ...getAllSettings(), ...input };
   const phones = (Array.isArray(payload.shopPhones) ? payload.shopPhones : [payload.shopPhone])
     .map((x) => String(x ?? '').trim()).filter(Boolean).slice(0, 5);
   const clean = {
@@ -93,19 +96,21 @@ function changePin({ role, currentOwnerPin, newPin }) {
   if (targetRole !== 'OWNER' && targetRole !== 'SALESMAN') throw new Error('Invalid role.');
   const cleanNew = validatePinFormat(newPin, 'New PIN');
   const db = getDb();
-  const owner = toPlain(db.prepare("SELECT pin_hash, pin_salt FROM users WHERE role='OWNER'").get());
-  if (!owner || !verifyPinHash(String(currentOwnerPin ?? '').trim(), owner.pin_hash, owner.pin_salt)) {
+  const owners = toPlainAll(db.prepare("SELECT pin_hash, pin_salt FROM users WHERE role='OWNER' AND is_active=1").all());
+  if (!owners.some((o) => verifyPinHash(String(currentOwnerPin ?? '').trim(), o.pin_hash, o.pin_salt))) {
     throw new Error('Current Owner PIN is incorrect.');
   }
-  const otherRole = targetRole === 'OWNER' ? 'SALESMAN' : 'OWNER';
-  const other = toPlain(db.prepare('SELECT pin_hash, pin_salt FROM users WHERE role = ?').get(otherRole));
-  if (other && verifyPinHash(cleanNew, other.pin_hash, other.pin_salt)) {
-    throw new Error('Owner PIN and Salesman PIN must be different.');
+  const target = toPlain(db.prepare(
+    'SELECT id FROM users WHERE role = ? AND is_active = 1 ORDER BY id ASC').get(targetRole));
+  if (!target) throw new Error('No active user with that role.');
+  const others = toPlainAll(db.prepare('SELECT pin_hash, pin_salt FROM users WHERE is_active=1 AND id != ?').all(target.id));
+  if (others.some((o) => verifyPinHash(cleanNew, o.pin_hash, o.pin_salt))) {
+    throw new Error('This PIN is already used by another user. Choose a different PIN.');
   }
   const { hash, salt } = hashPin(cleanNew);
   db.prepare(
-    `UPDATE users SET pin_hash = ?, pin_salt = ?, updated_at = datetime('now','localtime') WHERE role = ?`
-  ).run(hash, salt, targetRole);
+    `UPDATE users SET pin_hash = ?, pin_salt = ?, updated_at = datetime('now','localtime') WHERE id = ?`
+  ).run(hash, salt, target.id);
   return { role: targetRole, changed: true };
 }
 

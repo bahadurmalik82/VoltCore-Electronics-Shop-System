@@ -38,7 +38,7 @@ function specLine(item) {
     .join(' • ');
 }
 
-function getPrintSettings() {
+function getPrintSettings(overrides = {}) {
   const db = getDb();
   const rows = db.prepare(
     `SELECT key, value FROM settings WHERE key IN
@@ -54,11 +54,12 @@ function getPrintSettings() {
   if (!phones.length && map.shop_phone) phones = [map.shop_phone];
   if (!emails.length && map.shop_email) emails = [map.shop_email];
   return {
-    printerName: map.printer_name || '',
-    copies: Math.min(5, Math.max(1, Number(map.bill_copies ?? map.print_copies) || 1)),
-    paperSize: PAPER[map.paper_size] ? map.paper_size : '80MM',
-    itemsPerPiece: map.items_per_piece === undefined
-      ? 10 : Math.min(50, Math.max(0, Number(map.items_per_piece) || 0)),
+    // Per-laptop printer prefs (multi-laptop) override shared DB settings.
+    printerName: overrides.printerName !== undefined ? overrides.printerName : (map.printer_name || ''),
+    copies: Math.min(5, Math.max(1, Number(overrides.billCopies ?? map.bill_copies ?? map.print_copies) || 1)),
+    paperSize: PAPER[overrides.paperSize || map.paper_size] ? (overrides.paperSize || map.paper_size) : '80MM',
+    itemsPerPiece: (overrides.itemsPerPiece !== undefined ? overrides.itemsPerPiece : map.items_per_piece) === undefined
+      ? 10 : Math.min(50, Math.max(0, Number(overrides.itemsPerPiece ?? map.items_per_piece) || 0)),
     shopName: map.shop_name || 'Malik Yasir Electronics & Electric Store',
     shopAddress: map.shop_address || '',
     shopPhones: phones.filter(Boolean),
@@ -217,7 +218,7 @@ function buildPendingReceiptHtml(request, shop, options = {}) {
       <tr><td>Amount</td><td class="r bold">Rs. ${money(request.amount)}</td></tr>
       <tr><td>Method</td><td class="r">${method}</td></tr>
       <tr><td>Date / Time</td><td class="r">${escapeHtml(when)}</td></tr>
-      <tr><td>Received by</td><td class="r">${escapeHtml(request.createdByRole === 'SALESMAN' ? 'Salesman' : request.createdByRole || '')}</td></tr>
+      <tr><td>Received by</td><td class="r">${escapeHtml(request.createdByName || (request.createdByRole === 'SALESMAN' ? 'Salesman' : request.createdByRole || ''))}</td></tr>
     </table>
     <div class="dotted"></div>
     <div class="small center">This payment is recorded in the system and will be added to the
@@ -356,6 +357,34 @@ async function printTestPage() {
   return { printed: true, paperSize: shop.paperSize, printerName: shop.printerName };
 }
 
+// --- Print with data fetched from the Main Laptop (counter laptops) ---
+// shop = shared shop identity + this laptop's printer prefs.
+async function printBillData(bill, shop) {
+  if (!bill) throw new Error('Bill not found.');
+  const pieces = buildBillPieces(bill, shop);
+  const copies = Math.min(5, Math.max(1, Number(shop.copies ?? shop.billCopies) || 1));
+  for (let copy = 0; copy < copies; copy += 1) {
+    for (const piece of pieces) {
+      await printHtml(piece.html, { printerName: shop.printerName, paperSize: shop.paperSize });
+    }
+  }
+  return { printed: true, pieces: pieces.length, copies, paperSize: shop.paperSize };
+}
+async function printReturnSlipData(ret, shop) {
+  if (!ret) throw new Error('Return record not found.');
+  await printHtml(buildReturnSlipHtml(ret, shop), { printerName: shop.printerName, paperSize: shop.paperSize });
+  return { printed: true };
+}
+async function printPendingReceiptData(request, shop) {
+  if (!request) throw new Error('Pending request not found.');
+  await printHtml(buildPendingReceiptHtml(request, shop), { printerName: shop.printerName, paperSize: shop.paperSize });
+  return { printed: true, reference: request.reference };
+}
+async function printTestPageWith(shop) {
+  await printHtml(buildTestPageHtml(shop), { printerName: shop.printerName, paperSize: shop.paperSize });
+  return { printed: true, paperSize: shop.paperSize, printerName: shop.printerName };
+}
+
 async function listPrinters(webContents) {
   const printers = await webContents.getPrintersAsync();
   return printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault }));
@@ -370,4 +399,5 @@ module.exports = {
   PAPER, getPrintSettings, buildBillPieces, buildThermalReceiptHtml,
   buildPendingReceiptHtml, buildReturnSlipHtml, buildTestPageHtml,
   printBill, printThermalBill: printBill, printReturnSlip, printPendingReceipt, printTestPage, listPrinters,
+  printBillData, printReturnSlipData, printPendingReceiptData, printTestPageWith,
 };

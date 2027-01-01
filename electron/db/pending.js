@@ -8,7 +8,7 @@
 // Decided records stay in history forever and can never be re-approved.
 const crypto = require('crypto');
 const { getDb, runTransaction } = require('./database');
-const { logActivity } = require('./activity');
+const { logActivity, getCurrentActor } = require('./activity');
 
 function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function plain(r) { return r ? { ...r } : null; }
@@ -301,9 +301,9 @@ function submitPending(type, payload, role) {
   const db = getDb();
   const info = describe(db, type, payload || {});
   const inserted = db.prepare(
-    `INSERT INTO pending_requests (type, payload_json, summary, amount, cash_amount, cash_direction, created_by_role)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(type, JSON.stringify(payload || {}), info.summary, info.amount, info.cashAmount, info.cashDirection, role);
+    `INSERT INTO pending_requests (type, payload_json, summary, amount, cash_amount, cash_direction, created_by_role, created_by_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(type, JSON.stringify(payload || {}), info.summary, info.amount, info.cashAmount, info.cashDirection, role, getCurrentActor());
   const id = Number(inserted.lastInsertRowid);
   const reference = `APR-${String(id).padStart(6, '0')}`;
   db.prepare('UPDATE pending_requests SET reference = ? WHERE id = ?').run(reference, id);
@@ -320,8 +320,8 @@ function shape(row) {
     typeLabel: TYPE_LABELS[row.type] || row.type,
     summary: row.summary, amount: round2(row.amount),
     cashAmount: round2(row.cash_amount), cashDirection: row.cash_direction,
-    status: row.status, createdByRole: row.created_by_role, createdAt: row.created_at,
-    decidedByRole: row.decided_by_role, decidedAt: row.decided_at,
+    status: row.status, createdByRole: row.created_by_role, createdByName: row.created_by_name || '', createdAt: row.created_at,
+    decidedByRole: row.decided_by_role, decidedByName: row.decided_by_name || '', decidedAt: row.decided_at,
     decisionReason: row.decision_reason || '',
     payload,
   };
@@ -434,10 +434,10 @@ function approvePending({ ids, all = false, totpCode: code }, actorRole) {
       }
       const applied = applyRequest(db, row);
       db.prepare(
-        `UPDATE pending_requests SET status = 'APPROVED', decided_by_role = ?,
+        `UPDATE pending_requests SET status = 'APPROVED', decided_by_role = ?, decided_by_name = ?,
            decided_at = datetime('now','localtime'), applied_result_json = ?
          WHERE id = ? AND status = 'PENDING'`
-      ).run(actorRole === 'OWNER' ? 'OWNER' : 'OWNER_CODE', JSON.stringify(applied ?? {}).slice(0, 20000), id);
+      ).run(actorRole === 'OWNER' ? 'OWNER' : 'OWNER_CODE', getCurrentActor(), JSON.stringify(applied ?? {}).slice(0, 20000), id);
       logActivity('PENDING_APPROVED', `Approved (${row.reference}): ${row.summary}.`, actorRole);
       results.push({ id, reference: row.reference, summary: row.summary });
     }
@@ -458,10 +458,10 @@ function rejectPending({ ids, all = false, reason = '' }, actorRole) {
         throw new Error(`Request ${row.reference} is already ${row.status.toLowerCase()} and cannot be changed. Nothing was rejected.`);
       }
       db.prepare(
-        `UPDATE pending_requests SET status = 'REJECTED', decided_by_role = ?,
+        `UPDATE pending_requests SET status = 'REJECTED', decided_by_role = ?, decided_by_name = ?,
            decided_at = datetime('now','localtime'), decision_reason = ?
          WHERE id = ? AND status = 'PENDING'`
-      ).run(actorRole, cleanReason, id);
+      ).run(actorRole, getCurrentActor(), cleanReason, id);
       logActivity('PENDING_REJECTED', `Rejected (${row.reference}): ${row.summary}.${cleanReason ? ' Reason: ' + cleanReason : ''}`, actorRole);
       results.push({ id, reference: row.reference, summary: row.summary });
     }

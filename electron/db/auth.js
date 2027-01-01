@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { getDb, runTransaction, toPlain } = require('./database');
+const { getDb, runTransaction, toPlain, toPlainAll } = require('./database');
 
 const SCRYPT_KEY_LEN = 64;
 const PIN_REGEX = /^\d{4,6}$/;
@@ -40,6 +40,7 @@ function getSetupStatus() {
   return {
     isSetupComplete: Number(row?.count) >= 2,
     autoLockMinutes,
+    users: listLoginUsers(),
   };
 }
 
@@ -61,10 +62,10 @@ function setupInitialPins({ ownerPin, salesmanPin }) {
     const salesman = hashPin(cleanSalesman);
 
     const insert = db.prepare(
-      `INSERT INTO users (role, pin_hash, pin_salt) VALUES (?, ?, ?)`
+      `INSERT INTO users (name, role, pin_hash, pin_salt, counter_label) VALUES (?, ?, ?, ?, ?)`
     );
-    insert.run('OWNER', owner.hash, owner.salt);
-    insert.run('SALESMAN', salesman.hash, salesman.salt);
+    insert.run('Owner', 'OWNER', owner.hash, owner.salt, 'Main');
+    insert.run('Salesman', 'SALESMAN', salesman.hash, salesman.salt, 'Counter');
 
     return { ok: true };
   });
@@ -82,7 +83,7 @@ function verifyRolePin(role, pin) {
 
   const db = getDb();
   const user = toPlain(
-    db.prepare('SELECT role, pin_hash, pin_salt FROM users WHERE role = ?').get(normalizedRole)
+    db.prepare('SELECT id, name, role, counter_label, pin_hash, pin_salt FROM users WHERE role = ? AND is_active = 1 ORDER BY id ASC').get(normalizedRole)
   );
   if (!user) {
     return { valid: false, error: 'Role is not configured yet.' };
@@ -93,23 +94,53 @@ function verifyRolePin(role, pin) {
     return { valid: false, error: 'Incorrect PIN. Please try again.' };
   }
 
-  return { valid: true, role: user.role };
+  return { valid: true, role: user.role, user: publicUser(user) };
+}
+
+function publicUser(user) {
+  return user ? { id: user.id, name: user.name || (user.role === 'OWNER' ? 'Owner' : 'Salesman'), role: user.role, counterLabel: user.counter_label || '' } : null;
+}
+
+function listLoginUsers() {
+  try {
+    return toPlainAll(getDb().prepare(
+      'SELECT id, name, role, counter_label FROM users WHERE is_active = 1 ORDER BY role ASC, name ASC'
+    ).all()).map(publicUser);
+  } catch (_) {
+    return [];
+  }
+}
+
+// Login by named user (multi-laptop). PIN checked against that user only.
+function verifyUserPin(userId, pin) {
+  const cleanPin = String(pin ?? '').trim();
+  if (!PIN_REGEX.test(cleanPin)) {
+    return { valid: false, error: 'Please enter a valid 4 to 6 digit PIN.' };
+  }
+  const user = toPlain(getDb().prepare(
+    'SELECT id, name, role, counter_label, pin_hash, pin_salt FROM users WHERE id = ? AND is_active = 1'
+  ).get(Number(userId)));
+  if (!user) return { valid: false, error: 'This user is not active. Ask the Owner.' };
+  if (!verifyPinHash(cleanPin, user.pin_hash, user.pin_salt)) {
+    return { valid: false, error: 'Incorrect PIN. Please try again.' };
+  }
+  return { valid: true, role: user.role, user: publicUser(user) };
 }
 
 function verifyOwnerPin(pin) {
   const cleanPin = String(pin ?? '').trim();
   if (!PIN_REGEX.test(cleanPin)) return false;
-  const db = getDb();
-  const owner = toPlain(db.prepare("SELECT pin_hash, pin_salt FROM users WHERE role = 'OWNER'").get());
-  if (!owner) return false;
-  return verifyPinHash(cleanPin, owner.pin_hash, owner.pin_salt);
+  const owners = toPlainAll(getDb().prepare(
+    "SELECT pin_hash, pin_salt FROM users WHERE role = 'OWNER' AND is_active = 1"
+  ).all());
+  return owners.some((o) => verifyPinHash(cleanPin, o.pin_hash, o.pin_salt));
 }
 
 function getShopHeaderInfo() {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT key, value FROM settings WHERE key IN ('shop_name', 'shop_address', 'shop_phone', 'shop_phones', 'auto_lock_minutes', 'default_low_stock_limit', 'auto_print_bill', 'bill_copies', 'salesman_discount', 'receipt_show_logo', 'shop_email', 'shop_emails', 'paper_size', 'items_per_piece')`
+      `SELECT key, value FROM settings WHERE key IN ('shop_name', 'shop_address', 'shop_phone', 'shop_phones', 'auto_lock_minutes', 'default_low_stock_limit', 'auto_print_bill', 'bill_copies', 'salesman_discount', 'receipt_show_logo', 'shop_email', 'shop_emails', 'paper_size', 'items_per_piece', 'bill_footer')`
     )
     .all();
   const map = {};
@@ -131,6 +162,7 @@ function getShopHeaderInfo() {
     defaultLowStockLimit: Math.max(0, Number(map.default_low_stock_limit) || 5),
     paperSize: ['58MM','80MM','A5','A4'].includes(map.paper_size) ? map.paper_size : '80MM',
     itemsPerPiece: map.items_per_piece === undefined ? 10 : Math.min(50, Math.max(0, Number(map.items_per_piece) || 0)),
+    billFooter: map.bill_footer || '',
   };
 }
 
@@ -139,6 +171,9 @@ module.exports = {
   hashPin,
   verifyPinHash,
   verifyOwnerPin,
+  verifyUserPin,
+  listLoginUsers,
+  publicUser,
   getSetupStatus,
   setupInitialPins,
   verifyRolePin,

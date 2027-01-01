@@ -29,6 +29,7 @@ function initDatabase(userDataDir) {
   createSchema(db);
   migrateExtras(db);
   migrateV2(db);
+  migrateMulti(db);
   seedDefaultSettings(db);
   return db;
 }
@@ -38,9 +39,12 @@ function createSchema(database) {
     -- Users table (Owner & Salesman roles with salted scrypt hashed PINs)
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      role TEXT NOT NULL UNIQUE CHECK (role IN ('OWNER', 'SALESMAN')),
+      name TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL CHECK (role IN ('OWNER', 'SALESMAN')),
       pin_hash TEXT NOT NULL,
       pin_salt TEXT NOT NULL,
+      counter_label TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
       created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
     );
@@ -347,6 +351,49 @@ function migrateV2(database) {
     );
     INSERT OR IGNORE INTO approval_totp (id) VALUES (1);
   `);
+}
+
+
+function migrateMulti(database) {
+  // Multi-laptop: many named users (several owners / salesmen), each own PIN.
+  // Old installs have one OWNER row and one SALESMAN row with UNIQUE(role);
+  // rebuild the table without that constraint, keeping PINs untouched.
+  const cols = (t) => database.prepare(`PRAGMA table_info(${t})`).all().map((r) => r.name);
+  const userCols = cols('users');
+  const tableSql = database.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").get()?.sql || '';
+  if (!userCols.includes('name') || /role[^,]*UNIQUE/i.test(tableSql)) {
+    const has = (c) => userCols.includes(c);
+    database.exec(`
+      CREATE TABLE users_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL DEFAULT '',
+        role TEXT NOT NULL CHECK (role IN ('OWNER', 'SALESMAN')),
+        pin_hash TEXT NOT NULL,
+        pin_salt TEXT NOT NULL,
+        counter_label TEXT NOT NULL DEFAULT '',
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+      );
+      INSERT INTO users_new (id, name, role, pin_hash, pin_salt, counter_label, is_active, created_at, updated_at)
+      SELECT id,
+             ${has('name') ? "CASE WHEN name = '' THEN (CASE role WHEN 'OWNER' THEN 'Owner' ELSE 'Salesman' END) ELSE name END" : "CASE role WHEN 'OWNER' THEN 'Owner' ELSE 'Salesman' END"},
+             role, pin_hash, pin_salt,
+             ${has('counter_label') ? 'counter_label' : "CASE role WHEN 'OWNER' THEN 'Main' ELSE 'Counter' END"},
+             ${has('is_active') ? 'is_active' : '1'},
+             created_at, updated_at
+      FROM users;
+      DROP TABLE users;
+      ALTER TABLE users_new RENAME TO users;
+    `);
+  }
+  const addCol = (table, col, ddl) => {
+    if (!cols(table).includes(col)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  };
+  addCol('pending_requests', 'created_by_name', "created_by_name TEXT NOT NULL DEFAULT ''");
+  addCol('pending_requests', 'decided_by_name', "decided_by_name TEXT NOT NULL DEFAULT ''");
+  addCol('bills', 'created_by_name', "created_by_name TEXT NOT NULL DEFAULT ''");
 }
 
 function seedDefaultSettings(database) {

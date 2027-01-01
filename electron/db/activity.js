@@ -1,11 +1,28 @@
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { getDb, toPlainAll } = require('./database');
+
+// Who is acting right now (named user), carried through async handlers so
+// activity entries can say "by Ahmed" even when several counters work at
+// the same time. Role columns stay exactly as before.
+const actorStorage = new AsyncLocalStorage();
+
+function runWithActor(userName, fn) {
+  return actorStorage.run(String(userName || ''), fn);
+}
+function getCurrentActor() {
+  return actorStorage.getStore() || '';
+}
 
 function logActivity(type, description, role = 'SALESMAN') {
   try {
     const db = getDb();
+    const actor = getCurrentActor();
+    const desc = actor && !String(description).includes(`(by ${actor})`)
+      ? `${description} (by ${actor})`
+      : String(description);
     db.prepare(
       `INSERT INTO activity_log (type, description, role) VALUES (?, ?, ?)`
-    ).run(String(type), String(description), role === 'OWNER' ? 'OWNER' : 'SALESMAN');
+    ).run(String(type), desc, role === 'OWNER' ? 'OWNER' : 'SALESMAN');
   } catch (_) {
     // Activity log must never break the main work.
   }
@@ -30,4 +47,4 @@ function clearActivities(role = 'OWNER') {
   return listTodayActivities();
 }
 
-module.exports = { logActivity, listTodayActivities, clearActivities };
+module.exports = { logActivity, listTodayActivities, clearActivities, runWithActor, getCurrentActor };

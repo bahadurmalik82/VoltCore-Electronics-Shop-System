@@ -1,6 +1,6 @@
 {
   "name": "electronics-shop-system",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Offline desktop management system for electronics wholesale & retail shop",
   "private": true,
   "main": "electron/main.js",
@@ -13,7 +13,7 @@
     "preview": "vite build && electron .",
     "dist": "npm run build && electron-builder --win nsis",
     "pack": "npm run build && electron-builder --win --dir",
-    "test": "node tests/v2.test.js"
+    "test": "node tests/v2.test.js && node tests/multi.test.js"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

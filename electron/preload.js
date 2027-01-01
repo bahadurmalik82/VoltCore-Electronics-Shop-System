@@ -9,6 +9,20 @@ contextBridge.exposeInMainWorld('api', {
     getSession: () => ipcRenderer.invoke('auth:getSession'),
     getShopHeader: () => ipcRenderer.invoke('auth:getShopHeader'),
   },
+  multi: {
+    getState: () => ipcRenderer.invoke('multi:getState'),
+    testConnection: (payload) => ipcRenderer.invoke('multi:testConnection', payload),
+    setup: (payload) => ipcRenderer.invoke('multi:setup', payload),
+    connection: () => ipcRenderer.invoke('multi:connection'),
+    getAdminState: () => ipcRenderer.invoke('multi:getAdminState'),
+    regenerateShopCode: (payload) => ipcRenderer.invoke('multi:regenerateShopCode', payload),
+  },
+  users: {
+    list: () => ipcRenderer.invoke('users:list'),
+    create: (payload) => ipcRenderer.invoke('users:create', payload),
+    update: (payload) => ipcRenderer.invoke('users:update', payload),
+    resetPin: (payload) => ipcRenderer.invoke('users:resetPin', payload),
+  },
   dashboard: {
     getSummary: () => ipcRenderer.invoke('dashboard:getSummary'),
   },

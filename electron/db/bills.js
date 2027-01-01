@@ -1,6 +1,6 @@
 const { getDb, runTransaction, toPlain, toPlainAll } = require('./database');
 const { getShopHeaderInfo } = require('./auth');
-const { logActivity } = require('./activity');
+const { logActivity, getCurrentActor } = require('./activity');
 const { allocateFifo, restoreBatch } = require('./batches');
 
 function round2(n) {
@@ -211,8 +211,8 @@ function createBill(payload, role) {
         `INSERT INTO bills (
           bill_number, bill_type, payment_type, customer_id,
           subtotal, discount, grand_total, amount_received, change_or_balance,
-          status, created_by_role, received_method
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)`
+          status, created_by_role, received_method, created_by_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`
       )
       .run(
         billNumber,
@@ -225,7 +225,8 @@ function createBill(payload, role) {
         amountReceived,
         changeOrBalance,
         role,
-        receivedMethod
+        receivedMethod,
+        getCurrentActor()
       );
 
     const billId = Number(billInfo.lastInsertRowid);
