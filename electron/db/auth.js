@@ -109,7 +109,7 @@ function getShopHeaderInfo() {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT key, value FROM settings WHERE key IN ('shop_name', 'shop_address', 'shop_phone', 'shop_phones', 'auto_lock_minutes', 'default_low_stock_limit', 'auto_print_bill', 'bill_copies', 'salesman_discount', 'receipt_show_logo', 'shop_email', 'shop_emails')`
+      `SELECT key, value FROM settings WHERE key IN ('shop_name', 'shop_address', 'shop_phone', 'shop_phones', 'auto_lock_minutes', 'default_low_stock_limit', 'auto_print_bill', 'bill_copies', 'salesman_discount', 'receipt_show_logo', 'shop_email', 'shop_emails', 'paper_size', 'items_per_piece')`
     )
     .all();
   const map = {};
@@ -129,6 +129,8 @@ function getShopHeaderInfo() {
     shopEmails: (() => { try { const a = JSON.parse(map.shop_emails || '[]'); return a.length ? a : [map.shop_email || 'malikyasir123@gmail.com']; } catch (_) { return [map.shop_email || 'malikyasir123@gmail.com']; } })(),
     autoLockMinutes: Math.max(1, Number(map.auto_lock_minutes) || 5),
     defaultLowStockLimit: Math.max(0, Number(map.default_low_stock_limit) || 5),
+    paperSize: ['58MM','80MM','A5','A4'].includes(map.paper_size) ? map.paper_size : '80MM',
+    itemsPerPiece: map.items_per_piece === undefined ? 10 : Math.min(50, Math.max(0, Number(map.items_per_piece) || 0)),
   };
 }
 

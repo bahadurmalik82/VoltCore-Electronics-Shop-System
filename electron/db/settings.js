@@ -9,6 +9,7 @@ const KEYS = {
   autoPrintBill: 'auto_print_bill', billCopies: 'bill_copies',
   salesmanDiscount: 'salesman_discount', receiptShowLogo: 'receipt_show_logo',
   shopEmail: 'shop_email', shopEmails: 'shop_emails', reminderMessage: 'reminder_message', backupEmail: 'backup_email',
+  paperSize: 'paper_size', itemsPerPiece: 'items_per_piece',
 };
 
 function parsePhones(raw, fallback) {
@@ -41,6 +42,8 @@ function getAllSettings() {
     shopEmails: parsePhones(map.shop_emails, map.shop_email || 'malikyasir123@gmail.com'),
     reminderMessage: map.reminder_message || 'Assalamualaikum {name}, your pending credit balance at Malik Yasir Electronics is Rs. {amount}. Please pay at your earliest convenience. Thank you.',
     backupEmail: map.backup_email || '',
+    paperSize: ['58MM','80MM','A5','A4'].includes(map.paper_size) ? map.paper_size : '80MM',
+    itemsPerPiece: map.items_per_piece === undefined ? 10 : Math.min(50, Math.max(0, Number(map.items_per_piece) || 0)),
   };
 }
 
@@ -62,6 +65,8 @@ function updateSettings(payload = {}) {
     shopEmails: JSON.stringify((Array.isArray(payload.shopEmails) ? payload.shopEmails : [payload.shopEmail]).map((x) => String(x ?? '').trim()).filter(Boolean).slice(0, 5)),
     reminderMessage: String(payload.reminderMessage ?? '').trim(),
     backupEmail: String(payload.backupEmail ?? '').trim(),
+    paperSize: ['58MM','80MM','A5','A4'].includes(String(payload.paperSize || '').toUpperCase()) ? String(payload.paperSize).toUpperCase() : '80MM',
+    itemsPerPiece: String(Math.min(50, Math.max(0, Math.round(Number(payload.itemsPerPiece ?? 10) || 0)))),
   };
   if (!clean.shopName) throw new Error('Shop name is required (it prints on every bill).');
   const autoLock = Number(payload.autoLockMinutes);

@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('api', {
     pickAndParseImport: () => ipcRenderer.invoke('customers:pickAndParseImport'),
     saveSampleCsv: () => ipcRenderer.invoke('customers:saveSampleCsv'),
     sendWhatsApp: (customerId) => ipcRenderer.invoke('customers:sendWhatsApp', customerId),
+    exportStatementPdf: (payload) => ipcRenderer.invoke('customers:exportStatementPdf', payload),
   },
   bills: {
     create: (payload) => ipcRenderer.invoke('bills:create', payload),
@@ -73,6 +74,9 @@ contextBridge.exposeInMainWorld('api', {
     pickImportFile: () => ipcRenderer.invoke('suppliers:pickImportFile'),
     bulkImport: (payload) => ipcRenderer.invoke('suppliers:bulkImport', payload),
     saveSampleCsv: () => ipcRenderer.invoke('suppliers:saveSampleCsv'),
+    pickLedgerFile: () => ipcRenderer.invoke('suppliers:pickLedgerFile'),
+    bulkImportLedger: (payload) => ipcRenderer.invoke('suppliers:bulkImportLedger', payload),
+    saveLedgerSampleCsv: () => ipcRenderer.invoke('suppliers:saveLedgerSampleCsv'),
     ledger: (supplierId) => ipcRenderer.invoke('suppliers:ledger', supplierId),
     addEntry: (payload) => ipcRenderer.invoke('suppliers:addEntry', payload),
     setOpening: (payload) => ipcRenderer.invoke('suppliers:setOpening', payload),
@@ -89,6 +93,7 @@ contextBridge.exposeInMainWorld('api', {
     customerHistory: (id) => ipcRenderer.invoke('customers:history', id),
     graphData: (mode) => ipcRenderer.invoke('reports:graphData', mode),
     dailyClosing: (date) => ipcRenderer.invoke('reports:dailyClosing', date),
+    printDailyReport: () => ipcRenderer.invoke('reports:printDailyReport'),
   },
   returns: {
     process: (payload) => ipcRenderer.invoke('returns:process', payload),
@@ -123,5 +128,26 @@ contextBridge.exposeInMainWorld('api', {
     thermalBill: (billId) => ipcRenderer.invoke('print:thermalBill', billId),
     testPage: () => ipcRenderer.invoke('print:testPage'),
     returnSlip: (id) => ipcRenderer.invoke('print:returnSlip', id),
+    pendingReceipt: (id) => ipcRenderer.invoke('print:pendingReceipt', id),
+  },
+  pending: {
+    list: (payload) => ipcRenderer.invoke('pending:list', payload),
+    summary: () => ipcRenderer.invoke('pending:summary'),
+    approve: (payload) => ipcRenderer.invoke('pending:approve', payload),
+    reject: (payload) => ipcRenderer.invoke('pending:reject', payload),
+  },
+  totp: {
+    status: () => ipcRenderer.invoke('totp:status'),
+    beginSetup: (payload) => ipcRenderer.invoke('totp:beginSetup', payload),
+    enable: (payload) => ipcRenderer.invoke('totp:enable', payload),
+    disable: (payload) => ipcRenderer.invoke('totp:disable', payload),
+  },
+  cash: {
+    openingStatus: () => ipcRenderer.invoke('cash:openingStatus'),
+    getOpening: (date) => ipcRenderer.invoke('cash:getOpening', date),
+    setOpening: (payload) => ipcRenderer.invoke('cash:setOpening', payload),
+    listOut: (payload) => ipcRenderer.invoke('cash:listOut', payload),
+    addOut: (payload) => ipcRenderer.invoke('cash:addOut', payload),
+    deleteOut: (payload) => ipcRenderer.invoke('cash:deleteOut', payload),
   },
 });

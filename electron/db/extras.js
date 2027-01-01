@@ -17,7 +17,7 @@ async function parseImportFile(filePath) {
 }
 
 function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
-function today() { return new Date().toISOString().slice(0, 10); }
+function today() { const d = new Date(); const pad = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
 
 /* ---------- 1. Stock value + dead stock ---------- */
 function getStockHealth(days = 60) {
@@ -102,32 +102,7 @@ function setSupplierOpeningBalance({ supplierId, openingBalance }, role) {
 
 /* ---------- 3. Daily cash closing ---------- */
 function getDailyClosing(dateStr) {
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? dateStr : today();
-  const db = getDb();
-  const bills = toPlain(db.prepare(`
-    SELECT COUNT(*) AS total_bills,
-      COALESCE(SUM(grand_total),0) AS total_sales,
-      COALESCE(SUM(CASE WHEN payment_type='CASH' THEN grand_total ELSE 0 END),0) AS cash_sales,
-      COALESCE(SUM(CASE WHEN payment_type='UDHAAR' THEN grand_total ELSE 0 END),0) AS credit_sales,
-      COALESCE(SUM(amount_received),0) AS received_on_bills,
-      COALESCE(SUM(discount),0) AS discount
-    FROM bills WHERE status='ACTIVE' AND date(created_at)=?`).get(date));
-  const payments = toPlain(db.prepare(`
-    SELECT COALESCE(SUM(amount),0) AS total,
-      COALESCE(SUM(CASE WHEN payment_method='CASH' THEN amount ELSE 0 END),0) AS cash,
-      COALESCE(SUM(CASE WHEN payment_method='BANK' THEN amount ELSE 0 END),0) AS bank
-    FROM payments WHERE payment_date=?`).get(date));
-  const returns = toPlain(db.prepare(`
-    SELECT COUNT(*) AS count, COALESCE(SUM(refund_amount),0) AS total,
-      COALESCE(SUM(CASE WHEN refund_method='CASH' THEN refund_amount ELSE 0 END),0) AS cash
-    FROM returns WHERE date(created_at)=?`).get(date));
-  const supplierPayments = toPlain(db.prepare(`
-    SELECT COALESCE(SUM(amount),0) AS total,
-      COALESCE(SUM(CASE WHEN payment_method='CASH' THEN amount ELSE 0 END),0) AS cash
-    FROM supplier_entries WHERE entry_type='PAYMENT' AND entry_date=?`).get(date));
-  const expectedCash = round2(Number(bills.received_on_bills) + Number(payments.cash)
-    - Number(returns.cash) - Number(supplierPayments.cash));
-  return { date, bills, payments, returns, supplierPayments, expectedCash };
+  return require('./cash').getDailyClosing(dateStr || today());
 }
 
 /* ---------- 4. Return / exchange ---------- */
@@ -289,6 +264,150 @@ function bulkImportPayments(rows, role) {
   return { done, skipped };
 }
 
+/* ---------- 8. Supplier ledger history bulk entry ---------- */
+// Headers: Supplier Name, Phone, Entry Type, Amount, Method, Date, Note.
+// Every row is a separate entry always — same supplier/amount/date rows are
+// never merged or deduplicated.
+function normalizeEntryType(v) {
+  const t = String(v ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  if (['goodstaken', 'purchase', 'goods', 'purchased'].includes(t)) return 'PURCHASE';
+  if (['paymentgiven', 'payment', 'paid'].includes(t)) return 'PAYMENT';
+  return '';
+}
+function normalizeLedgerDate(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  // Excel serial date (days since 1899-12-30), as stored by some exports.
+  const n = Number(s);
+  if (Number.isFinite(n) && n > 20000 && n < 80000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000);
+    const pad = (x) => String(x).padStart(2, '0');
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  }
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    const pad = (x) => String(x).padStart(2, '0');
+    return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+  }
+  return '';
+}
+function phoneDigits(v) {
+  let d = String(v ?? '').replace(/\D/g, '');
+  if (d.startsWith('92') && d.length > 10) d = `0${d.slice(2)}`;
+  return d;
+}
+
+function mapSupplierLedgerRows(rawRows) {
+  const db = getDb();
+  const headers = (rawRows[0] || []).map((h) => String(h ?? '').trim());
+  const colIndex = (...keys) => headers.findIndex(
+    (h) => keys.includes(h.toLowerCase().replace(/[^a-z]/g, ''))
+  );
+  const cols = {
+    name: colIndex('suppliername', 'supplier', 'name'),
+    phone: colIndex('phone', 'mobile', 'contact'),
+    entryType: colIndex('entrytype', 'type', 'entry'),
+    amount: colIndex('amount', 'value'),
+    method: colIndex('method', 'paymentmethod'),
+    date: colIndex('date', 'entrydate'),
+    note: colIndex('note', 'notes', 'detail', 'details'),
+  };
+  const cell = (row, field) => (cols[field] >= 0 ? String(row[cols[field]] ?? '').trim() : '');
+  const allSuppliers = toPlainAll(db.prepare(
+    'SELECT id, name, phone, current_balance FROM suppliers WHERE is_active=1'
+  ).all());
+  const byPhone = new Map();
+  const byName = new Map();
+  for (const s of allSuppliers) {
+    const d = phoneDigits(s.phone);
+    if (d && !byPhone.has(d)) byPhone.set(d, s);
+    const n = String(s.name || '').trim().toLowerCase();
+    if (n && !byName.has(n)) byName.set(n, s);
+  }
+
+  const rows = [];
+  rawRows.slice(1).forEach((row, i) => {
+    if (!row || row.every((c) => String(c ?? '').trim() === '')) return;
+    const name = cell(row, 'name');
+    const phone = cell(row, 'phone');
+    const entryTypeRaw = cell(row, 'entryType');
+    const entryType = normalizeEntryType(entryTypeRaw);
+    const amount = round2(String(cell(row, 'amount')).replace(/rs\.?/gi, '').replace(/[, ]/g, ''));
+    const method = cell(row, 'method').toUpperCase().includes('BANK') ? 'BANK' : 'CASH';
+    const dateRaw = cell(row, 'date');
+    const date = normalizeLedgerDate(dateRaw);
+    const note = cell(row, 'note');
+    let supplier = null;
+    const digits = phoneDigits(phone);
+    if (digits) supplier = byPhone.get(digits) || null;
+    if (!supplier && name) supplier = byName.get(name.toLowerCase()) || null;
+
+    let problem = '';
+    if (!supplier) problem = 'Supplier not found';
+    else if (!entryType) problem = `Entry Type not understood: "${entryTypeRaw}"`;
+    else if (!(amount > 0)) problem = 'Amount missing or not greater than 0';
+    else if (!date) problem = dateRaw ? `Date not understood: "${dateRaw}"` : 'Date missing';
+
+    rows.push({
+      rowNumber: i + 2,
+      supplierName: name, name, phone,
+      entryType, entryTypeRaw,
+      entryTypeLabel: entryType === 'PURCHASE' ? 'Goods Taken' : entryType === 'PAYMENT' ? 'Payment Given' : entryTypeRaw,
+      amount, method, date, note,
+      supplierId: supplier?.id || null,
+      matchedName: supplier?.name || '',
+      valid: !problem,
+      problem,
+    });
+  });
+  const validRows = rows.filter((r) => r.valid);
+  return {
+    rows,
+    validRows,
+    invalidRows: rows.filter((r) => !r.valid),
+    validCount: validRows.length,
+    invalidCount: rows.length - validRows.length,
+    goodsTotal: round2(validRows.filter((r) => r.entryType === 'PURCHASE').reduce((a, r) => a + r.amount, 0)),
+    paymentsTotal: round2(validRows.filter((r) => r.entryType === 'PAYMENT').reduce((a, r) => a + r.amount, 0)),
+  };
+}
+
+async function parseSupplierLedgerFile(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  let rawRows;
+  if (ext === '.csv') rawRows = parseCsvText(fs.readFileSync(filePath, 'utf8'));
+  else if (ext === '.xlsx') rawRows = await parseXlsxFile(filePath);
+  else throw new Error('Please select a .csv or .xlsx Excel file.');
+  return { fileName: path.basename(filePath), ...mapSupplierLedgerRows(rawRows) };
+}
+
+function bulkImportSupplierLedger(rows, role) {
+  let done = 0; let skipped = 0; let goodsTotal = 0; let paymentsTotal = 0;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const entryType = normalizeEntryType(r.entryType || r.entryTypeLabel || r.entryTypeRaw);
+    const amount = round2(r.amount);
+    if (!r.valid || !r.supplierId || !entryType || !(amount > 0)) { skipped += 1; continue; }
+    addSupplierEntry({
+      supplierId: r.supplierId,
+      entryType,
+      amount,
+      entryDate: normalizeLedgerDate(r.date) || today(),
+      note: r.note || 'Bulk ledger history import',
+      paymentMethod: String(r.method || 'CASH').toUpperCase() === 'BANK' ? 'BANK' : 'CASH',
+    }, role);
+    done += 1;
+    if (entryType === 'PURCHASE') goodsTotal = round2(goodsTotal + amount);
+    else paymentsTotal = round2(paymentsTotal + amount);
+  }
+  logActivity('SUPPLIER_LEDGER_BULK',
+    `Supplier ledger history import: ${done} entr${done === 1 ? 'y' : 'ies'} added (goods Rs. ${goodsTotal.toLocaleString('en-US')}, payments Rs. ${paymentsTotal.toLocaleString('en-US')}), ${skipped} skipped.`, role);
+  return { done, skipped, goodsTotal, paymentsTotal };
+}
+
 /* ---------- 9. Old model flag ---------- */
 function setOldModel({ itemId, isOldModel }, role) {
   const db = getDb();
@@ -384,13 +503,35 @@ function getGraphData(mode = 'daily') {
     FROM bills WHERE status='ACTIVE' GROUP BY bucket`).all());
   const costMap = {};
   rows.forEach(r => { costMap[r.bucket] = r.cost || 0; });
-  const buckets = salesRows.map(r => ({
-    bucket: r.bucket, label: conf.label(r.bucket), sales: r.sales, bills: r.bills,
-    cash: r.cash_sales, credit: r.credit_sales,
-    wholesale: r.wholesale_sales, retail: r.retail_sales,
-    cost: costMap[r.bucket] || 0,
-    profit: (r.sales || 0) - (costMap[r.bucket] || 0),
-  })).slice(-conf.buckets);
+  // Returns are counted in the bucket where the return happened:
+  // net sales = sales - refunds, net cost = cost - returned goods cost.
+  const returnRows = toPlainAll(db.prepare(`
+    SELECT strftime('${conf.fmt}', r.created_at) AS bucket,
+      COALESCE(SUM(r.refund_amount),0) AS refund,
+      COALESCE(SUM(ri.quantity * bi.purchase_rate_snapshot),0) AS returned_cost
+    FROM returns r
+    LEFT JOIN return_items ri ON ri.return_id = r.id
+    LEFT JOIN bill_items bi ON bi.id = ri.bill_item_id
+    GROUP BY bucket`).all());
+  const returnMap = {};
+  returnRows.forEach(r => { returnMap[r.bucket] = r; });
+  const bucketKeys = [...new Set([...salesRows.map(r => r.bucket), ...returnRows.map(r => r.bucket)])].sort();
+  const salesMap = {};
+  salesRows.forEach(r => { salesMap[r.bucket] = r; });
+  const buckets = bucketKeys.map((key) => {
+    const r = salesMap[key] || { bucket: key, sales: 0, bills: 0, cash_sales: 0, credit_sales: 0, wholesale_sales: 0, retail_sales: 0 };
+    const ret = returnMap[key] || { refund: 0, returned_cost: 0 };
+    const netSales = round2((r.sales || 0) - (ret.refund || 0));
+    const netCost = round2((costMap[key] || 0) - (ret.returned_cost || 0));
+    return {
+      bucket: key, label: conf.label(key), sales: netSales, grossSales: r.sales || 0,
+      returns: ret.refund || 0, bills: r.bills,
+      cash: r.cash_sales, credit: r.credit_sales,
+      wholesale: r.wholesale_sales, retail: r.retail_sales,
+      cost: netCost,
+      profit: round2(netSales - netCost),
+    };
+  }).slice(-conf.buckets);
 
   // Master profit/loss: all-time
   const totals = toPlain(db.prepare(`
@@ -400,22 +541,40 @@ function getGraphData(mode = 'daily') {
     SELECT COALESCE(SUM(bi.quantity * bi.purchase_rate_snapshot),0) AS cost
     FROM bill_items bi JOIN bills b ON b.id=bi.bill_id WHERE b.status='ACTIVE'`).get());
   const returnsTotal = toPlain(db.prepare(
-    `SELECT COALESCE(SUM(refund_amount),0) AS amount FROM returns`).get());
-  const masterProfit = (totals.sales || 0) - (costTotal.cost || 0) - (returnsTotal.amount || 0);
+    `SELECT COALESCE(SUM(r.refund_amount),0) AS amount,
+            COALESCE(SUM(ri.quantity * bi.purchase_rate_snapshot),0) AS returned_cost
+     FROM returns r
+     LEFT JOIN return_items ri ON ri.return_id = r.id
+     LEFT JOIN bill_items bi ON bi.id = ri.bill_item_id`).get());
+  const masterNetSales = round2((totals.sales || 0) - (returnsTotal.amount || 0));
+  const masterNetCost = round2((costTotal.cost || 0) - (returnsTotal.returned_cost || 0));
+  const masterProfit = round2(masterNetSales - masterNetCost);
 
   // Cumulative profit per bucket for master graph
   let running = 0;
   const cumulative = buckets.map(b => { running += b.profit; return { label: b.label, cumulativeProfit: running }; });
 
-  const topItems = toPlainAll(db.prepare(`
+  const topGross = toPlainAll(db.prepare(`
     SELECT bi.item_name_snapshot AS name, SUM(bi.quantity) AS qty, SUM(bi.line_total) AS amount
     FROM bill_items bi JOIN bills b ON b.id=bi.bill_id WHERE b.status='ACTIVE'
-    GROUP BY bi.item_name_snapshot ORDER BY amount DESC LIMIT 5`).all());
+    GROUP BY bi.item_name_snapshot`).all());
+  const topReturns = toPlainAll(db.prepare(`
+    SELECT bi.item_name_snapshot AS name, SUM(ri.quantity) AS qty, SUM(ri.amount) AS amount
+    FROM return_items ri JOIN bill_items bi ON bi.id = ri.bill_item_id
+    GROUP BY bi.item_name_snapshot`).all());
+  const topMap = new Map(topGross.map((i) => [i.name, { ...i }]));
+  for (const r of topReturns) {
+    const cur = topMap.get(r.name) || { name: r.name, qty: 0, amount: 0 };
+    cur.qty = round2(cur.qty - r.qty); cur.amount = round2(cur.amount - r.amount);
+    topMap.set(r.name, cur);
+  }
+  const topItems = [...topMap.values()].filter((i) => i.qty > 0)
+    .sort((a, b) => b.amount - a.amount).slice(0, 5);
 
   return {
     mode, buckets, cumulative, topItems,
     master: {
-      totalSales: totals.sales || 0, totalCost: costTotal.cost || 0,
+      totalSales: masterNetSales, grossSales: totals.sales || 0, totalCost: masterNetCost,
       totalReturns: returnsTotal.amount || 0, bills: totals.bills || 0,
       profit: masterProfit, inProfit: masterProfit >= 0,
     },
@@ -426,5 +585,6 @@ module.exports = {
   getStockHealth, getSupplierLedger, addSupplierEntry, setSupplierOpeningBalance,
   getDailyClosing, processReturn, getBillReturns,
   parseRateFile, applyRateUpdate, parsePaymentsFile, bulkImportPayments, setOldModel,
+  mapSupplierLedgerRows, parseSupplierLedgerFile, bulkImportSupplierLedger,
   getOverdueCustomers, getCustomerHistory, getGraphData, listReturns,
 };

@@ -119,7 +119,7 @@ function getCustomerLedger(customerId) {
     db
       .prepare(
         `SELECT id, bill_number, bill_type, grand_total, amount_received, change_or_balance,
-                status, cancel_reason, created_by_role, created_at
+                status, cancel_reason, cancelled_at, cancelled_by_role, created_by_role, created_at
          FROM bills
          WHERE customer_id = ? AND payment_type = 'UDHAAR'
          ORDER BY created_at ASC, id ASC`
@@ -145,16 +145,47 @@ function getCustomerLedger(customerId) {
     rawEvents.push({
       sortKey: `${b.created_at}|1|${String(b.id).padStart(8, '0')}`,
       date: b.created_at,
-      type: b.status === 'CANCELLED' ? 'BILL_CANCELLED' : 'UDHAAR_BILL',
+      type: 'UDHAAR_BILL',
       reference: b.bill_number,
-      details:
-        b.status === 'CANCELLED'
-          ? `Cancelled (${b.cancel_reason || 'No reason'})`
-          : `${b.bill_type} Bill (Total: Rs. ${b.grand_total}, Paid: Rs. ${b.amount_received})`,
-      debit: b.status === 'ACTIVE' ? netUdhaar : 0,
+      details: `${b.bill_type} Bill (Total: Rs. ${b.grand_total}, Paid: Rs. ${b.amount_received})`,
+      debit: netUdhaar,
       credit: 0,
       billId: b.id,
       by: b.created_by_role,
+    });
+    if (b.status === 'CANCELLED') {
+      rawEvents.push({
+        sortKey: `${b.cancelled_at || b.created_at}|3|${String(b.id).padStart(8, '0')}`,
+        date: b.cancelled_at || b.created_at,
+        type: 'BILL_CANCELLED',
+        reference: b.bill_number,
+        details: `Bill cancelled (${b.cancel_reason || 'No reason'}) - credit reversed`,
+        debit: 0,
+        credit: netUdhaar,
+        billId: b.id,
+        by: b.cancelled_by_role || 'OWNER',
+      });
+    }
+  }
+
+  const ledgerReturns = toPlainAll(
+    db.prepare(
+      `SELECT r.id, r.refund_amount, r.created_at, r.created_by_role, b.bill_number
+       FROM returns r JOIN bills b ON b.id = r.bill_id
+       WHERE b.customer_id = ? AND r.refund_method = 'KHATA'
+       ORDER BY r.created_at ASC, r.id ASC`
+    ).all(id)
+  );
+  for (const r of ledgerReturns) {
+    rawEvents.push({
+      sortKey: `${r.created_at}|2|${String(r.id).padStart(8, '0')}`,
+      date: r.created_at,
+      type: 'RETURN_ADJUST',
+      reference: r.bill_number,
+      details: 'Returned items adjusted in ledger',
+      debit: 0,
+      credit: round2(r.refund_amount),
+      by: r.created_by_role,
     });
   }
 
@@ -205,6 +236,94 @@ function getCustomerLedger(customerId) {
     customer,
     entries,
   };
+}
+
+
+function customerLedgerEvents(db, customerId) {
+  const bills = toPlainAll(db.prepare(
+    `SELECT id, bill_number, bill_type, grand_total, amount_received, status,
+            cancel_reason, cancelled_at, created_at
+     FROM bills WHERE customer_id = ? AND payment_type = 'UDHAAR'
+     ORDER BY created_at ASC, id ASC`).all(customerId));
+  const payments = toPlainAll(db.prepare(
+    `SELECT id, amount, payment_method, payment_date, note
+     FROM payments WHERE customer_id = ? ORDER BY payment_date ASC, id ASC`).all(customerId));
+  const returns = toPlainAll(db.prepare(
+    `SELECT r.id, r.refund_amount, r.created_at, b.bill_number
+     FROM returns r JOIN bills b ON b.id = r.bill_id
+     WHERE b.customer_id = ? AND r.refund_method = 'KHATA'
+     ORDER BY r.created_at ASC, r.id ASC`).all(customerId));
+  const events = [];
+  for (const b of bills) {
+    const net = round2(Number(b.grand_total) - Number(b.amount_received));
+    events.push({
+      date: String(b.created_at).slice(0, 10), sortKey: `${b.created_at}|1|${b.id}`,
+      detail: `Credit bill ${b.bill_number} (Total Rs. ${Number(b.grand_total).toLocaleString('en-US')}, Received Rs. ${Number(b.amount_received).toLocaleString('en-US')})`,
+      debit: net, credit: 0,
+    });
+    if (b.status === 'CANCELLED') {
+      const when = b.cancelled_at || b.created_at;
+      events.push({
+        date: String(when).slice(0, 10), sortKey: `${when}|3|${b.id}`,
+        detail: `Bill ${b.bill_number} cancelled - credit reversed`,
+        debit: 0, credit: net,
+      });
+    }
+  }
+  for (const p of payments) {
+    events.push({
+      date: p.payment_date, sortKey: `${p.payment_date} 23:59:59|2|${p.id}`,
+      detail: `Payment received (${p.payment_method})${p.note ? ' - ' + p.note : ''}`,
+      debit: 0, credit: round2(p.amount),
+    });
+  }
+  for (const r of returns) {
+    events.push({
+      date: String(r.created_at).slice(0, 10), sortKey: `${r.created_at}|2|${r.id}`,
+      detail: `Returned items adjusted in ledger (${r.bill_number})`,
+      debit: 0, credit: round2(r.refund_amount),
+    });
+  }
+  events.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+  return events;
+}
+
+function getCustomerStatements({ customerIds, fromDate = '', toDate = '' } = {}) {
+  const ids = [...new Set((Array.isArray(customerIds) ? customerIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (!ids.length) throw new Error('Please select at least one customer.');
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(String(fromDate || '')) ? fromDate : '';
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(String(toDate || '')) ? toDate : '';
+  if (from && to && from > to) throw new Error('From date cannot be after To date.');
+  const db = getDb();
+  return ids.map((id) => {
+    const customer = toPlain(db.prepare(
+      'SELECT id, name, phone, address, opening_balance, current_balance, created_at FROM customers WHERE id = ? AND is_active = 1'
+    ).get(id));
+    if (!customer) throw new Error('One selected customer was not found.');
+    const events = customerLedgerEvents(db, id);
+    let opening = round2(customer.opening_balance);
+    const rows = [];
+    let totalDebit = 0;
+    let totalCredit = 0;
+    for (const ev of events) {
+      if (from && ev.date < from) { opening = round2(opening + ev.debit - ev.credit); continue; }
+      if (to && ev.date > to) continue;
+      totalDebit = round2(totalDebit + ev.debit);
+      totalCredit = round2(totalCredit + ev.credit);
+      rows.push({ ...ev });
+    }
+    let running = opening;
+    for (const row of rows) {
+      running = round2(running + row.debit - row.credit);
+      row.balance = running;
+    }
+    return {
+      customer, fromDate: from, toDate: to,
+      periodLabel: from || to ? `${from || 'Start'} to ${to || 'Today'}` : 'All time (from account opening)',
+      openingBalance: opening, rows, totalDebit, totalCredit,
+      closingBalance: running,
+    };
+  });
 }
 
 function recordPayment({ customerId, amount, paymentMethod = 'CASH', paymentDate, note = '' }, role) {
@@ -599,6 +718,7 @@ module.exports = {
   createCustomer,
   updateCustomer,
   getCustomerLedger,
+  getCustomerStatements,
   recordPayment,
   getRecentPayments,
   bulkCreateCustomers,

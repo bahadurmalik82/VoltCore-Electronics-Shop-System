@@ -71,9 +71,28 @@ function getDashboardSummary(role = 'SALESMAN') {
       .all()
   );
 
+  const todayReturns = toPlain(db.prepare(
+    `SELECT COALESCE(SUM(refund_amount),0) AS total FROM returns
+     WHERE date(created_at) = date('now','localtime')`).get());
+  const monthReturns = toPlain(db.prepare(
+    `SELECT COALESCE(SUM(refund_amount),0) AS total FROM returns
+     WHERE strftime('%Y-%m', created_at) = strftime('%Y-%m','now','localtime')`).get());
+  const pendingRow = toPlain(db.prepare(
+    role === 'OWNER'
+      ? `SELECT COUNT(*) AS c,
+                COALESCE(SUM(CASE WHEN cash_direction='IN' THEN cash_amount ELSE 0 END),0) AS cash_in,
+                COALESCE(SUM(CASE WHEN cash_direction='OUT' THEN cash_amount ELSE 0 END),0) AS cash_out
+         FROM pending_requests WHERE status='PENDING'`
+      : `SELECT COUNT(*) AS c, 0 AS cash_in, 0 AS cash_out
+         FROM pending_requests WHERE status='PENDING' AND created_by_role='SALESMAN'`).get());
+
   const result = {
-    todaySale: Number(todayRow?.total) || 0,
-    monthSale: Number(monthRow?.total) || 0,
+    todaySale: Math.round(((Number(todayRow?.total) || 0) - (Number(todayReturns?.total) || 0)) * 100) / 100,
+    monthSale: Math.round(((Number(monthRow?.total) || 0) - (Number(monthReturns?.total) || 0)) * 100) / 100,
+    todayReturns: Number(todayReturns?.total) || 0,
+    pendingCount: Number(pendingRow?.c) || 0,
+    pendingCashIn: Number(pendingRow?.cash_in) || 0,
+    pendingCashOut: Number(pendingRow?.cash_out) || 0,
     pendingUdhaar: Number(udhaarRow?.total) || 0,
     totalItems: Number(countsRow?.total_items) || 0,
     lowStockCount: Number(countsRow?.low_stock_count) || 0,
@@ -91,6 +110,10 @@ function getDashboardSummary(role = 'SALESMAN') {
         .get()
     );
     result.totalStockValue = Math.round((Number(valRow?.total_value) || 0) * 100) / 100;
+    const opening = toPlain(db.prepare(
+      `SELECT amount FROM daily_opening_cash WHERE entry_date = date('now','localtime')`).get());
+    result.openingCashEntered = !!opening;
+    result.openingCash = opening ? Number(opening.amount) || 0 : 0;
   }
 
   return result;

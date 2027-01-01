@@ -1,396 +1,373 @@
+// Printing for every printer type: 58mm / 80mm thermal rolls and A5 / A4
+// paper. The printer driver must be installed in Windows first. Split bills
+// are sent as separate print jobs (one per piece) so a printer with an
+// auto-cutter cuts between pieces; printers without a cutter simply print
+// the pieces one after another.
 const { BrowserWindow } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-
-const logoDataUri = require('../assets/logoData');
 const { getDb, toPlain } = require('../db/database');
 const { getBillById } = require('../db/bills');
 
+const PAPER = {
+  '58MM': { label: '58mm Thermal', widthMm: 58, contentMm: 50, fontPx: 11, roll: true },
+  '80MM': { label: '80mm Thermal', widthMm: 80, contentMm: 72, fontPx: 12.5, roll: true },
+  A5: { label: 'A5 Paper', widthMm: 148, heightMm: 210, contentMm: 134, fontPx: 14, roll: false },
+  A4: { label: 'A4 Paper', widthMm: 210, heightMm: 297, contentMm: 190, fontPx: 15, roll: false },
+};
+
 function escapeHtml(text) {
   return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+function money(value) {
+  const n = Math.round((Number(value) || 0) * 100) / 100;
+  return Number.isInteger(n)
+    ? n.toLocaleString('en-US')
+    : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function qtyText(q) {
+  const n = Number(q) || 0;
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000);
+}
+function specLine(item) {
+  return [item.category_snapshot, item.company_snapshot, item.size_snapshot, item.quality_snapshot]
+    .map((v) => String(v ?? '').trim())
+    .filter((v) => v && v.toUpperCase() !== 'N/A')
+    .join(' • ');
 }
 
-function formatRsPlain(amount) {
-  const num = Math.round((Number(amount) || 0) * 100) / 100;
-  const abs = Math.abs(num);
-  const str = Number.isInteger(abs)
-    ? abs.toLocaleString('en-US')
-    : abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return num < 0 ? `-Rs. ${str}` : `Rs. ${str}`;
+function getPrintSettings() {
+  const db = getDb();
+  const rows = db.prepare(
+    `SELECT key, value FROM settings WHERE key IN
+     ('printer_name','print_copies','bill_copies','paper_size','items_per_piece',
+      'shop_name','shop_address','shop_phone','shop_phones','shop_email','shop_emails','bill_footer')`
+  ).all();
+  const map = {};
+  rows.forEach((r) => { map[r.key] = r.value; });
+  let phones = [];
+  let emails = [];
+  try { phones = JSON.parse(map.shop_phones || '[]'); } catch (_) { phones = []; }
+  try { emails = JSON.parse(map.shop_emails || '[]'); } catch (_) { emails = []; }
+  if (!phones.length && map.shop_phone) phones = [map.shop_phone];
+  if (!emails.length && map.shop_email) emails = [map.shop_email];
+  return {
+    printerName: map.printer_name || '',
+    copies: Math.min(5, Math.max(1, Number(map.bill_copies ?? map.print_copies) || 1)),
+    paperSize: PAPER[map.paper_size] ? map.paper_size : '80MM',
+    itemsPerPiece: map.items_per_piece === undefined
+      ? 10 : Math.min(50, Math.max(0, Number(map.items_per_piece) || 0)),
+    shopName: map.shop_name || 'Malik Yasir Electronics & Electric Store',
+    shopAddress: map.shop_address || '',
+    shopPhones: phones.filter(Boolean),
+    shopEmails: emails.filter(Boolean),
+    billFooter: map.bill_footer || '',
+  };
 }
 
-function formatQtyPlain(qty) {
-  const num = Math.round((Number(qty) || 0) * 1000) / 1000;
-  return num.toLocaleString('en-US', { maximumFractionDigits: 3 });
+function pageCss(paper) {
+  return `
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family: Arial, Helvetica, sans-serif; color:#000; background:#fff;
+           width:${paper.contentMm}mm; margin:0 auto; padding:3mm 1mm;
+           font-size:${paper.fontPx}px; line-height:1.35; }
+    .center { text-align:center; }
+    .shop-name { font-size:${Math.round(paper.fontPx * 1.7)}px; font-weight:900; line-height:1.15; }
+    .small { font-size:${Math.max(9, paper.fontPx - 2)}px; }
+    .bold { font-weight:800; }
+    .rule { border-top:2px solid #000; margin:6px 0; }
+    .dotted { border-top:1.5px dotted #000; margin:5px 0; }
+    table { width:100%; border-collapse:collapse; }
+    th { text-align:left; font-size:${Math.max(9, paper.fontPx - 1.5)}px; padding:2px 2px; }
+    td { vertical-align:top; padding:3px 2px; }
+    .r { text-align:right; white-space:nowrap; }
+    .spec { font-size:${Math.max(8.5, paper.fontPx - 3)}px; color:#222; }
+    .totals td { padding:2px 2px; }
+    .last-total { font-size:${Math.round(paper.fontPx * 1.35)}px; font-weight:900;
+                  border-top:2px solid #000; border-bottom:2px double #000; }
+    .cancelled { border:2px solid #000; text-align:center; font-weight:900;
+                 padding:3px; margin:6px 0; letter-spacing:2px; }
+    .part { text-align:center; font-weight:800; margin:4px 0; }
+  `;
 }
 
-function formatDateTimePlain(dateStr) {
-  if (!dateStr) return '';
-  const d = new Date(dateStr.replace(' ', 'T'));
-  if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
+function shopHeaderHtml(shop) {
+  return `
+    <div class="center">
+      <div class="shop-name">${escapeHtml(shop.shopName)}</div>
+      ${shop.shopAddress ? `<div>${escapeHtml(shop.shopAddress)}</div>` : ''}
+      ${shop.shopPhones.length ? `<div>Phone: ${escapeHtml(shop.shopPhones.join('  |  '))}</div>` : ''}
+      ${shop.shopEmails.length ? `<div class="small">${escapeHtml(shop.shopEmails.join('  |  '))}</div>` : ''}
+    </div>`;
 }
 
-function buildThermalReceiptHtml(bill) {
-  const itemsHtml = bill.items
-    .map((item, idx) => {
-      const specs = [item.company_snapshot, item.size_snapshot, item.quality_snapshot]
-        .filter(Boolean)
-        .join(' ');
-      return `
-        <tr class="item-row">
-          <td colspan="3" class="item-name">
-            ${idx + 1}. ${escapeHtml(item.item_name_snapshot)}
-            ${specs ? `<div class="item-specs">${escapeHtml(specs)}</div>` : ''}
-          </td>
-        </tr>
-        <tr class="item-calc">
-          <td class="left">${formatQtyPlain(item.quantity)} x ${formatRsPlain(item.rate_applied)}</td>
-          <td></td>
-          <td class="right bold">${formatRsPlain(item.line_total)}</td>
-        </tr>
-      `;
-    })
-    .join('');
-
-  const isUdhaar = bill.payment_type === 'UDHAAR';
-  const isCancelled = bill.status === 'CANCELLED';
-
-  return `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<style>
-  @page {
-    size: 80mm auto;
-    margin: 0;
-  }
-  * {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }
-  body {
-    width: 72mm;
-    margin: 0 auto;
-    padding: 4mm 2mm 8mm 2mm;
-    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
-    font-size: 11px;
-    line-height: 1.35;
-    color: #000;
-    background: #fff;
-  }
-  .center { text-align: center; }
-  .right { text-align: right; }
-  .left { text-align: left; }
-  .bold { font-weight: 700; }
-  .shop-name { font-size: 16px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; }
-  .shop-meta { font-size: 10.5px; margin-top: 2px; }
-  .divider { border-top: 1px dashed #000; margin: 6px 0; }
-  .divider-solid { border-top: 1.5px solid #000; margin: 6px 0; }
-  .badge {
-    display: inline-block;
-    border: 1.5px solid #000;
-    padding: 2px 10px;
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 1px;
-    margin: 4px 0;
-  }
-  .cancelled-box {
-    border: 2px solid #000;
-    padding: 3px;
-    font-weight: 800;
-    text-align: center;
-    margin: 4px 0;
-    font-size: 12px;
-  }
-  .meta-table, .items-table, .totals-table {
-    width: 100%;
-    border-collapse: collapse;
-  }
-  .meta-table td {
-    font-size: 10.5px;
-    padding: 1px 0;
-    vertical-align: top;
-  }
-  .items-table th {
-    font-size: 10.5px;
-    border-bottom: 1px solid #000;
-    padding-bottom: 3px;
-    text-align: left;
-  }
-  .items-table th.right { text-align: right; }
-  .item-row td.item-name {
-    padding-top: 4px;
-    font-weight: 600;
-    font-size: 11px;
-    page-break-inside: avoid;
-  }
-  .item-specs {
-    font-size: 9.5px;
-    font-weight: 400;
-  }
-  .item-calc td {
-    padding-bottom: 3px;
-    border-bottom: 1px dotted #999;
-    font-size: 10.5px;
-    page-break-inside: avoid;
-  }
-  .totals-table td {
-    padding: 2px 0;
-    font-size: 11px;
-  }
-  .grand-row td {
-    font-size: 13.5px;
-    font-weight: 800;
-    padding: 4px 0;
-    border-top: 1.5px solid #000;
-    border-bottom: 1.5px solid #000;
-  }
-  .footer {
-    margin-top: 8px;
-    text-align: center;
-    font-size: 10.5px;
-    font-weight: 600;
-  }
-</style>
-</head>
-<body>
-  <div class="center">
-    <div class="shop-name" style="font-size:19px">${escapeHtml(bill.shop.shopName)}</div>
-    ${bill.shop.shopAddress ? `<div class="shop-meta">${escapeHtml(bill.shop.shopAddress)}</div>` : ''}
-    ${(bill.shop.shopPhones?.length ? bill.shop.shopPhones : [bill.shop.shopPhone]).filter(Boolean).map((ph) => `<div class="shop-meta">Tel: ${escapeHtml(ph)}</div>`).join('')}
-    ${(bill.shop.shopEmails?.length ? bill.shop.shopEmails : [bill.shop.shopEmail]).filter(Boolean).map((em) => `<div class="shop-meta">Email: ${escapeHtml(em)}</div>`).join('')}
-    <div class="badge">${escapeHtml(bill.bill_type)} BILL</div>
-  </div>
-
-  ${isCancelled ? `<div class="cancelled-box">*** CANCELLED BILL ***</div>` : ''}
-
-  <div class="divider"></div>
-
-  <table class="meta-table">
-    <tr>
-      <td class="bold">Bill #: ${escapeHtml(bill.bill_number)}</td>
-      <td class="right">${escapeHtml(bill.payment_type)}</td>
-    </tr>
-    <tr>
-      <td>Date: ${escapeHtml(formatDateTimePlain(bill.created_at))}</td>
-      <td class="right">By: ${escapeHtml(bill.created_by_role)}</td>
-    </tr>
-    ${
-      bill.customer_name
-        ? `<tr><td colspan="2">Customer: <strong>${escapeHtml(bill.customer_name)}</strong>${
-            bill.customer_phone ? ` (${escapeHtml(bill.customer_phone)})` : ''
-          }</td></tr>`
-        : ''
-    }
-  </table>
-
-  <div class="divider"></div>
-
-  <table class="items-table">
-    <thead>
+function itemsTableHtml(items) {
+  const rows = items.map((item) => {
+    const spec = specLine(item);
+    return `
       <tr>
-        <th>Item / Qty x Rate</th>
-        <th></th>
-        <th class="right">Amount</th>
+        <td class="r" style="width:12%">${qtyText(item.quantity)}</td>
+        <td style="width:46%"><span class="bold">${escapeHtml(item.item_name_snapshot)}</span>
+          ${spec ? `<div class="spec">${escapeHtml(spec)}</div>` : ''}</td>
+        <td class="r" style="width:19%">${money(item.rate_applied)}</td>
+        <td class="r" style="width:23%">${money(item.line_total)}</td>
       </tr>
-    </thead>
-    <tbody>
-      ${itemsHtml}
-    </tbody>
-  </table>
-
-  <div class="divider"></div>
-
-  <table class="totals-table">
-    <tr>
-      <td>Subtotal</td>
-      <td class="right">${formatRsPlain(bill.subtotal)}</td>
-    </tr>
-    ${
-      Number(bill.discount) > 0
-        ? `<tr>
-            <td>Discount</td>
-            <td class="right">-${formatRsPlain(bill.discount)}</td>
-          </tr>`
-        : ''
-    }
-    <tr class="grand-row">
-      <td>GRAND TOTAL</td>
-      <td class="right">${formatRsPlain(bill.grand_total)}</td>
-    </tr>
-    <tr>
-      <td>Amount Received</td>
-      <td class="right bold">${formatRsPlain(bill.amount_received)}</td>
-    </tr>
-    <tr>
-      <td>${isUdhaar ? 'Credit Added (Balance)' : 'Change Returned'}</td>
-      <td class="right bold">${formatRsPlain(bill.change_or_balance)}</td>
-    </tr>
-  </table>
-
-  <div class="divider"></div>
-
-  <div class="footer">
-    <div>${escapeHtml(bill.shop.billFooter || 'Thank you for shopping with us!')}</div>
-  </div>
-</body>
-</html>`;
+      <tr><td colspan="4" style="padding:0"><div class="dotted"></div></td></tr>`;
+  }).join('');
+  return `
+    <table>
+      <tr><th class="r">Qty</th><th>Item</th><th class="r">Price</th><th class="r">Amount</th></tr>
+      ${rows}
+    </table>`;
 }
 
-async function printThermalBill(billId) {
-  const bill = getBillById(billId);
-  const db = getDb();
-  const printerRow = toPlain(
-    db.prepare(`SELECT value FROM settings WHERE key = 'printer_name'`).get()
-  );
-  const configuredPrinter = String(printerRow?.value || '').trim();
-  const copiesRow = toPlain(db.prepare(`SELECT value FROM settings WHERE key = 'bill_copies'`).get());
-  const billCopies = Math.min(3, Math.max(1, Number(copiesRow?.value) || 1));
+// Builds one HTML document per printed piece. Pure function (no Electron),
+// so it is covered by automated tests.
+function buildBillPieces(bill, shop, options = {}) {
+  const paper = PAPER[options.paperSize || shop.paperSize] || PAPER['80MM'];
+  const perPiece = options.itemsPerPiece !== undefined
+    ? Number(options.itemsPerPiece) : Number(shop.itemsPerPiece ?? 10);
+  const items = bill.items || [];
+  const chunks = [];
+  if (!perPiece || perPiece <= 0 || items.length <= perPiece) {
+    chunks.push(items);
+  } else {
+    for (let i = 0; i < items.length; i += perPiece) chunks.push(items.slice(i, i + perPiece));
+  }
+  const totalParts = chunks.length;
+  const totalQty = items.reduce((a, i) => a + (Number(i.quantity) || 0), 0);
+  const isCredit = bill.payment_type === 'UDHAAR';
+  const ledgerAdded = Math.round(((Number(bill.grand_total) || 0) - (Number(bill.amount_received) || 0)) * 100) / 100;
+  const change = Math.round(((Number(bill.amount_received) || 0) - (Number(bill.grand_total) || 0)) * 100) / 100;
+  const dateText = String(bill.created_at || '').slice(0, 16);
 
-  const html = buildThermalReceiptHtml(bill);
+  return chunks.map((chunk, idx) => {
+    const part = idx + 1;
+    const isFirst = part === 1;
+    const isLast = part === totalParts;
+    const pieceSubtotal = Math.round(chunk.reduce((a, i) => a + (Number(i.line_total) || 0), 0) * 100) / 100;
+    let body = '';
+    if (isFirst) {
+      body += shopHeaderHtml(shop);
+      body += `<div class="rule"></div>
+        <table class="totals">
+          <tr><td class="bold">Invoice: ${escapeHtml(bill.bill_number)}</td>
+              <td class="r">${escapeHtml(dateText)}</td></tr>
+          <tr><td>${escapeHtml(bill.bill_type === 'WHOLESALE' ? 'Wholesale' : 'Retail')} • ${isCredit ? 'Credit (Ledger)' : 'Cash'}</td>
+              <td class="r">${escapeHtml(bill.customer_name || 'Walk-in Customer')}</td></tr>
+        </table>`;
+    } else {
+      body += `<div class="center bold">Invoice: ${escapeHtml(bill.bill_number)}</div>`;
+    }
+    if (totalParts > 1) body += `<div class="part">Part ${part} of ${totalParts}${isLast ? '' : ' - Continued'}</div>`;
+    if (bill.status === 'CANCELLED') body += `<div class="cancelled">CANCELLED</div>`;
+    body += `<div class="dotted"></div>`;
+    body += itemsTableHtml(chunk);
 
-  const printWin = new BrowserWindow({
-    width: 340,
-    height: 700,
-    show: false,
-    webPreferences: {
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+    if (!isLast) {
+      body += `<table class="totals">
+          <tr><td class="bold">Piece Subtotal</td><td class="r bold">${money(pieceSubtotal)}</td></tr>
+        </table>
+        <div class="center small">Continued on next piece...</div>`;
+    } else {
+      body += `
+        <table class="totals">
+          <tr>
+            <td class="small">${items.length} Items<br/>Total Qty: ${qtyText(totalQty)}</td>
+            <td style="width:58%">
+              <table class="totals">
+                ${totalParts > 1 ? `<tr><td>Piece Subtotal</td><td class="r">${money(pieceSubtotal)}</td></tr>` : ''}
+                <tr><td>Bill Total</td><td class="r">${money(bill.subtotal)}</td></tr>
+                ${Number(bill.discount) > 0 ? `<tr><td>Discount</td><td class="r">- ${money(bill.discount)}</td></tr>` : ''}
+                <tr><td>Received${bill.received_method === 'BANK' ? ' (Bank)' : ''}</td><td class="r">${money(Math.min(Number(bill.amount_received) || 0, Number(bill.grand_total) || 0))}</td></tr>
+                <tr class="last-total"><td>Last Total</td><td class="r">${money(bill.grand_total)}</td></tr>
+                ${change > 0 ? `<tr><td>Change Returned</td><td class="r">${money(change)}</td></tr>` : ''}
+              </table>
+            </td>
+          </tr>
+        </table>`;
+      if (isCredit && ledgerAdded > 0) {
+        body += `<div class="dotted"></div>
+          <div class="bold">Added to the ledger of ${escapeHtml(bill.customer_name || 'Customer')}: Rs. ${money(ledgerAdded)}</div>`;
+      }
+      if (shop.billFooter) body += `<div class="dotted"></div><div class="center small">${escapeHtml(shop.billFooter)}</div>`;
+      body += `<div class="center small" style="margin-top:4px">Thank you for shopping with us.</div>`;
+    }
+
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${pageCss(paper)}</style></head><body>${body}</body></html>`;
+    return { part, totalParts, items: chunk, pieceSubtotal, html };
   });
+}
 
+function buildPendingReceiptHtml(request, shop, options = {}) {
+  const paper = PAPER[options.paperSize || shop.paperSize] || PAPER['80MM'];
+  const p = request.payload || {};
+  const when = String(request.createdAt || '').slice(0, 16);
+  const method = String(p.paymentMethod || 'CASH').toUpperCase() === 'BANK' ? 'Bank' : 'Cash';
+  const body = `
+    ${shopHeaderHtml(shop)}
+    <div class="rule"></div>
+    <div class="center bold" style="font-size:${Math.round(paper.fontPx * 1.25)}px">Payment Receipt</div>
+    <div class="cancelled">PENDING OWNER APPROVAL</div>
+    <table class="totals">
+      <tr><td>Reference</td><td class="r bold">${escapeHtml(request.reference)}</td></tr>
+      <tr><td>Customer</td><td class="r bold">${escapeHtml(request.customerName || p.customerName || '')}</td></tr>
+      <tr><td>Amount</td><td class="r bold">Rs. ${money(request.amount)}</td></tr>
+      <tr><td>Method</td><td class="r">${method}</td></tr>
+      <tr><td>Date / Time</td><td class="r">${escapeHtml(when)}</td></tr>
+      <tr><td>Received by</td><td class="r">${escapeHtml(request.createdByRole === 'SALESMAN' ? 'Salesman' : request.createdByRole || '')}</td></tr>
+    </table>
+    <div class="dotted"></div>
+    <div class="small center">This payment is recorded in the system and will be added to the
+    customer ledger after Owner approval. Please keep this receipt.</div>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${pageCss(paper)}</style></head><body>${body}</body></html>`;
+}
+
+function buildReturnSlipHtml(ret, shop, options = {}) {
+  const paper = PAPER[options.paperSize || shop.paperSize] || PAPER['80MM'];
+  const rows = (ret.items || []).map((i) => `
+    <tr><td class="r">${qtyText(i.quantity)}</td><td>${escapeHtml(i.item_name || '')}</td>
+        <td class="r">${money(i.rate)}</td><td class="r">${money(i.amount)}</td></tr>
+    <tr><td colspan="4" style="padding:0"><div class="dotted"></div></td></tr>`).join('');
+  const body = `
+    ${shopHeaderHtml(shop)}
+    <div class="rule"></div>
+    <div class="center bold">Return Slip</div>
+    <table class="totals">
+      <tr><td>Bill</td><td class="r bold">${escapeHtml(ret.bill_number || '')}</td></tr>
+      <tr><td>Date</td><td class="r">${escapeHtml(String(ret.created_at || '').slice(0, 16))}</td></tr>
+      <tr><td>Customer</td><td class="r">${escapeHtml(ret.customer_name || 'Walk-in Customer')}</td></tr>
+    </table>
+    <div class="dotted"></div>
+    <table><tr><th class="r">Qty</th><th>Item</th><th class="r">Price</th><th class="r">Amount</th></tr>${rows}</table>
+    <table class="totals">
+      <tr class="last-total"><td>Refund ${ret.refund_method === 'KHATA' ? '(Ledger Adjust)' : '(Cash)'}</td>
+      <td class="r">${money(ret.refund_amount)}</td></tr>
+    </table>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${pageCss(paper)}</style></head><body>${body}</body></html>`;
+}
+
+function buildTestPageHtml(shop, options = {}) {
+  const paper = PAPER[options.paperSize || shop.paperSize] || PAPER['80MM'];
+  const body = `
+    ${shopHeaderHtml(shop)}
+    <div class="rule"></div>
+    <div class="center bold">Printer Test Page</div>
+    <div class="center">Paper: ${escapeHtml(paper.label)}</div>
+    <div class="center small">${escapeHtml(new Date().toLocaleString('en-GB'))}</div>
+    <div class="dotted"></div>
+    <table><tr><th class="r">Qty</th><th>Item</th><th class="r">Price</th><th class="r">Amount</th></tr>
+    <tr><td class="r">2</td><td><span class="bold">Test Item</span><div class="spec">Category • Company • Size</div></td>
+    <td class="r">500</td><td class="r">1,000</td></tr></table>
+    <div class="dotted"></div>
+    <div class="center small">If you can read this clearly, printing is working.</div>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${pageCss(paper)}</style></head><body>${body}</body></html>`;
+}
+
+async function printHtml(html, { printerName, paperSize }) {
+  const paper = PAPER[paperSize] || PAPER['80MM'];
+  const win = new BrowserWindow({
+    show: false,
+    width: Math.round(paper.contentMm * 4),
+    height: paper.roll ? 1200 : Math.round(paper.heightMm * 4),
+    webPreferences: { sandbox: true },
+  });
   try {
-    await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-
-    // Measure full document height so long wholesale bills never cut off
-    const contentHeightPx = await printWin.webContents.executeJavaScript(
-      `Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)`
-    );
-    // 1 CSS px = 264.583 microns at 96 DPI; add generous padding at bottom
-    const heightMicrons = Math.max(80000, Math.ceil(contentHeightPx * 265) + 15000);
-
-    const printOptions = {
-      silent: Boolean(configuredPrinter),
-      copies: billCopies,
-      printBackground: true,
-      margins: { marginType: 'none' },
-      pageSize: {
-        width: 80000, // 80mm in microns
-        height: heightMicrons,
-      },
-    };
-    if (configuredPrinter) {
-      printOptions.deviceName = configuredPrinter;
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    // Let layout settle, then measure roll height so nothing is clipped.
+    await new Promise((r) => setTimeout(r, 120));
+    let heightMm = paper.heightMm || 297;
+    if (paper.roll) {
+      const px = await win.webContents.executeJavaScript(
+        'Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)'
+      );
+      heightMm = Math.min(2000, Math.max(40, Math.ceil((Number(px) || 400) * 25.4 / 96) + 8));
     }
-
-    const result = await new Promise((resolve) => {
-      printWin.webContents.print(printOptions, (success, failureReason) => {
-        resolve({ success, failureReason: failureReason || '' });
-      });
+    await new Promise((resolve, reject) => {
+      win.webContents.print(
+        {
+          silent: !!printerName,
+          deviceName: printerName || undefined,
+          printBackground: true,
+          margins: { marginType: 'none' },
+          pageSize: { width: paper.widthMm * 1000, height: heightMm * 1000 },
+          copies: 1,
+        },
+        (success, failureReason) => {
+          if (success) resolve();
+          else reject(new Error(failureReason || 'Printing failed. Check the printer and its Windows driver.'));
+        },
+      );
     });
-
-    if (!result.success && result.failureReason && result.failureReason !== 'cancelled') {
-      throw new Error(`Print failed: ${result.failureReason}`);
-    }
-    return result;
   } finally {
-    if (!printWin.isDestroyed()) {
-      printWin.close();
-    }
+    if (!win.isDestroyed()) win.destroy();
   }
 }
 
-async function printTestPage() {
-  const db = getDb();
-  const printerRow = toPlain(db.prepare(`SELECT value FROM settings WHERE key = 'printer_name'`).get());
-  const configuredPrinter = String(printerRow?.value || '').trim();
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-    @page { size: 80mm auto; margin: 0; } body{font-family:Arial,sans-serif;width:72mm;margin:0 auto;padding:4mm 0;text-align:center}
-    img{width:42mm;filter:grayscale(1) contrast(1.4)} h1{font-size:16px;margin:6px 0 2px} p{font-size:11px;margin:2px 0}
-    .line{border-top:1.5px dashed #000;margin:8px 0}</style></head><body>
-    ${logoDataUri ? `<div style="text-align:left"><img src="${logoDataUri}"/></div>` : ''}
-    <h1>Printer Test</h1><p>Malik Yasir Electronics &amp; Electric Store</p>
-    <div class="line"></div><p>If you can read this, your 80mm thermal printer is connected correctly.</p>
-    <p>${new Date().toLocaleString('en-GB')}</p><div class="line"></div><p>Thank you!</p></body></html>`;
-  const printWin = new BrowserWindow({ width: 340, height: 500, show: false,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  try {
-    await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    const opts = { silent: Boolean(configuredPrinter), printBackground: true,
-      margins: { marginType: 'none' }, pageSize: { width: 80000, height: 120000 } };
-    if (configuredPrinter) opts.deviceName = configuredPrinter;
-    const result = await new Promise((resolve) => {
-      printWin.webContents.print(opts, (success, failureReason) => resolve({ success, failureReason: failureReason || '' }));
-    });
-    if (!result.success && result.failureReason && result.failureReason !== 'cancelled') {
-      throw new Error(`Print failed: ${result.failureReason}`);
+async function printBill(billId) {
+  const shop = getPrintSettings();
+  const bill = getBillById(billId);
+  if (!bill) throw new Error('Bill not found.');
+  const pieces = buildBillPieces(bill, shop);
+  for (let copy = 0; copy < shop.copies; copy += 1) {
+    for (const piece of pieces) {
+      // Separate job per piece: auto-cut printers cut between pieces.
+      await printHtml(piece.html, { printerName: shop.printerName, paperSize: shop.paperSize });
     }
-    return result;
-  } finally { if (!printWin.isDestroyed()) printWin.close(); }
+  }
+  return { printed: true, pieces: pieces.length, copies: shop.copies, paperSize: shop.paperSize };
 }
 
 async function printReturnSlip(returnId) {
+  const shop = getPrintSettings();
   const db = getDb();
-  const ret = toPlain(db.prepare(`
-    SELECT r.*, b.bill_number, c.name AS customer_name
-    FROM returns r JOIN bills b ON b.id=r.bill_id
-    LEFT JOIN customers c ON c.id=b.customer_id WHERE r.id=?`).get(returnId));
+  const ret = toPlain(db.prepare(
+    `SELECT r.*, b.bill_number, c.name AS customer_name
+     FROM returns r JOIN bills b ON b.id = r.bill_id
+     LEFT JOIN customers c ON c.id = b.customer_id WHERE r.id = ?`
+  ).get(Number(returnId)));
   if (!ret) throw new Error('Return record not found.');
-  const items = db.prepare(`SELECT ri.*, bi.item_name_snapshot AS item_name FROM return_items ri
-    LEFT JOIN bill_items bi ON bi.id=ri.bill_item_id WHERE ri.return_id=?`).all(returnId);
-  const shopRow = toPlain(db.prepare(`SELECT value FROM settings WHERE key='shop_name'`).get());
-  const printerRow = toPlain(db.prepare(`SELECT value FROM settings WHERE key='printer_name'`).get());
-  const configuredPrinter = String(printerRow?.value || '').trim();
-  const rows = items.map((i, idx) => `<tr><td>${idx+1}. ${escapeHtml(i.item_name || 'Item')}</td><td style="text-align:right">${i.quantity} x ${formatRsPlain(i.rate || 0)}</td><td style="text-align:right"><b>${formatRsPlain(i.amount || 0)}</b></td></tr>`).join('');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-    @page{size:80mm auto;margin:0} body{font-family:Arial,sans-serif;width:72mm;margin:0 auto;padding:4mm 0;color:#000;background:#fff}
-    h1{font-size:18px;text-align:center;margin:0} .c{text-align:center} .line{border-top:1.5px dashed #000;margin:8px 0}
-    table{width:100%;border-collapse:collapse;font-size:11px} td{padding:2px 0;vertical-align:top}</style></head><body>
-    <h1>${escapeHtml(shopRow?.value || 'Malik Yasir Electronics & Electric Store')}</h1>
-    <div class="c"><b>RETURN SLIP</b></div>
-    <div class="line"></div>
-    <table><tr><td>Original Bill: <b>${escapeHtml(ret.bill_number)}</b></td><td style="text-align:right">${escapeHtml(formatDateTimePlain(ret.created_at))}</td></tr>
-    ${ret.customer_name ? `<tr><td colspan="2">Customer: <b>${escapeHtml(ret.customer_name)}</b></td></tr>` : ''}</table>
-    <div class="line"></div>
-    <table>${rows}</table>
-    <div class="line"></div>
-    <table><tr><td><b>Amount Returned (${ret.refund_method === 'KHATA' ? 'Adjusted in ledger' : 'Cash'})</b></td>
-    <td style="text-align:right"><b>${formatRsPlain(ret.refund_amount)}</b></td></tr></table>
-    <div class="line"></div><div class="c">Thank you for shopping with us!</div></body></html>`;
-  const printWin = new BrowserWindow({ width: 340, height: 600, show: false,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  try {
-    await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    const opts = { silent: Boolean(configuredPrinter), printBackground: true,
-      margins: { marginType: 'none' }, pageSize: { width: 80000, height: 160000 } };
-    if (configuredPrinter) opts.deviceName = configuredPrinter;
-    const result = await new Promise((resolve) => {
-      printWin.webContents.print(opts, (success, failureReason) => resolve({ success, failureReason: failureReason || '' }));
-    });
-    if (!result.success && result.failureReason && result.failureReason !== 'cancelled') {
-      throw new Error(`Print failed: ${result.failureReason}`);
-    }
-    return result;
-  } finally { if (!printWin.isDestroyed()) printWin.close(); }
+  ret.items = db.prepare(
+    `SELECT ri.*, bi.item_name_snapshot AS item_name FROM return_items ri
+     LEFT JOIN bill_items bi ON bi.id = ri.bill_item_id WHERE ri.return_id = ?`
+  ).all(ret.id).map((r) => ({ ...r }));
+  await printHtml(buildReturnSlipHtml(ret, shop), { printerName: shop.printerName, paperSize: shop.paperSize });
+  return { printed: true };
+}
+
+async function printPendingReceipt(requestId) {
+  const shop = getPrintSettings();
+  const { getRequest } = require('../db/pending');
+  const request = getRequest(requestId);
+  if (!request) throw new Error('Pending request not found.');
+  if (request.type !== 'CUSTOMER_PAYMENT') throw new Error('A receipt is only printed for customer payments.');
+  const customer = toPlain(getDb().prepare('SELECT name FROM customers WHERE id = ?')
+    .get(Number(request.payload.customerId)));
+  request.customerName = customer?.name || '';
+  await printHtml(buildPendingReceiptHtml(request, shop), { printerName: shop.printerName, paperSize: shop.paperSize });
+  return { printed: true, reference: request.reference };
+}
+
+async function printTestPage() {
+  const shop = getPrintSettings();
+  await printHtml(buildTestPageHtml(shop), { printerName: shop.printerName, paperSize: shop.paperSize });
+  return { printed: true, paperSize: shop.paperSize, printerName: shop.printerName };
+}
+
+async function listPrinters(webContents) {
+  const printers = await webContents.getPrintersAsync();
+  return printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault }));
+}
+
+// Kept for compatibility with older calls.
+function buildThermalReceiptHtml(bill, shop) {
+  return buildBillPieces(bill, shop || getPrintSettings())[0].html;
 }
 
 module.exports = {
-  printTestPage,
-  printThermalBill,
-  printReturnSlip,
+  PAPER, getPrintSettings, buildBillPieces, buildThermalReceiptHtml,
+  buildPendingReceiptHtml, buildReturnSlipHtml, buildTestPageHtml,
+  printBill, printThermalBill: printBill, printReturnSlip, printPendingReceipt, printTestPage, listPrinters,
 };

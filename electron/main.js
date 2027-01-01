@@ -12,7 +12,9 @@ const reportsDb = require('./db/reports');
 const settingsDb = require('./db/settings');
 const activityDb = require('./db/activity');
 const bulkStockDb = require('./db/bulkStock');
-const { buildTablePdf } = require('./db/pdfExport');
+const { buildTablePdf, buildStatementPdf, buildDailyReportPdf } = require('./db/pdfExport');
+const pendingDb = require('./db/pending');
+const cashDb = require('./db/cash');
 const reliabilityDb = require('./db/reliability');
 const suppliersDb = require('./db/suppliers');
 const backupDb = require('./db/backup');
@@ -33,10 +35,15 @@ function requireAuth() {
   return session.role;
 }
 
-function requireOwnerPinIfSalesman(role, ownerPin) {
-  if (role === 'SALESMAN' && !authDb.verifyOwnerPin(ownerPin)) {
-    throw new Error('Wrong Owner PIN. Please ask the Owner to enter the correct PIN.');
+// Salesman actions that change stock/ledgers/cash go to Pending Approvals.
+// The Owner, logged in as Owner, applies them immediately as before.
+function pendingOrApply(role, type, payload, applyFn) {
+  const clean = { ...(payload || {}) };
+  delete clean.ownerPin;
+  if (role === 'SALESMAN') {
+    return { pending: true, request: pendingDb.submitPending(type, clean, role) };
   }
+  return applyFn(clean);
 }
 
 function requireOwner() {
@@ -115,8 +122,7 @@ function registerIpcHandlers() {
   });
 
   handleIpc('categories:create', (payload) => {
-    const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
+    requireOwner();
     return itemsDb.createCategory(payload || {});
   });
 
@@ -137,14 +143,23 @@ function registerIpcHandlers() {
   });
 
   handleIpc('items:previewNextCode', (categoryId) => {
-    requireOwner();
+    requireAuth();
     return itemsDb.previewNextItemCode(categoryId);
   });
 
   handleIpc('items:create', (payload) => {
     const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
-    return itemsDb.createItem(payload || {}, role);
+    return pendingOrApply(role, 'NEW_ITEM', payload, (clean) => {
+      let categoryId = Number(clean.categoryId) || null;
+      if (clean.newCategoryName) {
+        const { getDb } = require('./db/database');
+        const existing = getDb().prepare('SELECT id FROM categories WHERE LOWER(name) = LOWER(?)')
+          .get(String(clean.newCategoryName).trim());
+        categoryId = existing ? existing.id
+          : itemsDb.createCategory({ name: clean.newCategoryName, codePrefix: clean.newCategoryCode || '' }).id;
+      }
+      return itemsDb.createItem({ ...clean, categoryId }, role);
+    });
   });
 
   // --- Bulk Stock Import (one CSV/Excel file, every item enrolled) ---
@@ -162,10 +177,9 @@ function registerIpcHandlers() {
 
   handleIpc('stock:bulkImport', (payload) => {
     const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
     if (!rows.length) throw new Error('No rows to import.');
-    return bulkStockDb.bulkImportStock(rows, role);
+    return pendingOrApply(role, 'BULK_STOCK', { rows }, () => bulkStockDb.bulkImportStock(rows, role));
   });
 
   handleIpc('stock:saveSampleCsv', async () => {
@@ -198,8 +212,7 @@ function registerIpcHandlers() {
   });
   handleIpc('suppliers:addEntry', (payload) => {
     const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
-    return extrasDb.addSupplierEntry(payload || {}, role);
+    return pendingOrApply(role, 'SUPPLIER_ENTRY', payload, (clean) => extrasDb.addSupplierEntry(clean, role));
   });
   handleIpc('suppliers:setOpening', (payload) => {
     const role = requireOwner();
@@ -227,8 +240,7 @@ function registerIpcHandlers() {
   });
   handleIpc('returns:process', (payload) => {
     const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
-    return extrasDb.processReturn(payload || {}, role);
+    return pendingOrApply(role, 'RETURN', payload, (clean) => extrasDb.processReturn(clean, role));
   });
   handleIpc('returns:list', () => {
     requireAuth();
@@ -239,8 +251,7 @@ function registerIpcHandlers() {
     return extrasDb.getBillReturns(billId);
   });
   handleIpc('items:setOldModel', (payload) => {
-    const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
+    const role = requireOwner();
     return extrasDb.setOldModel(payload || {}, role);
   });
   handleIpc('rates:pickFile', async () => {
@@ -271,7 +282,7 @@ function registerIpcHandlers() {
     return { canceled: false, filePath: res.filePath };
   });
   handleIpc('payments:pickFile', async () => {
-    requireOwner();
+    requireAuth();
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Select Customer Payments Excel (.xlsx) or CSV (.csv) File',
       filters: [{ name: 'Spreadsheets (*.xlsx, *.csv)', extensions: ['xlsx', 'csv'] }],
@@ -281,11 +292,13 @@ function registerIpcHandlers() {
     return { canceled: false, ...(await extrasDb.parsePaymentsFile(res.filePaths[0])) };
   });
   handleIpc('payments:bulkImport', (payload) => {
-    const role = requireOwner();
-    return extrasDb.bulkImportPayments(Array.isArray(payload?.rows) ? payload.rows : [], role);
+    const role = requireAuth();
+    const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+    if (!rows.length) throw new Error('No rows to import.');
+    return pendingOrApply(role, 'BULK_CUSTOMER_PAYMENTS', { rows }, () => extrasDb.bulkImportPayments(rows, role));
   });
   handleIpc('payments:saveSampleCsv', async () => {
-    requireOwner();
+    requireAuth();
     const res = await dialog.showSaveDialog(mainWindow, {
       title: 'Save Sample Customer Payments CSV',
       defaultPath: 'customer-payments-template.csv',
@@ -298,17 +311,14 @@ function registerIpcHandlers() {
   });
   handleIpc('suppliers:create', (payload) => {
     const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
-    return suppliersDb.createSupplier(payload || {}, role);
+    return pendingOrApply(role, 'SUPPLIER_CREATE', payload, (clean) => suppliersDb.createSupplier(clean, role));
   });
   handleIpc('suppliers:update', (payload) => {
-    const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
+    const role = requireOwner();
     return suppliersDb.updateSupplier(payload || {}, role);
   });
   handleIpc('suppliers:delete', (payload) => {
-    const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
+    requireOwner();
     return suppliersDb.deleteSupplier(payload?.id);
   });
   handleIpc('suppliers:pickImportFile', async () => {
@@ -324,10 +334,9 @@ function registerIpcHandlers() {
   });
   handleIpc('suppliers:bulkImport', (payload) => {
     const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
     if (!rows.length) throw new Error('No rows to import.');
-    return suppliersDb.bulkImportSuppliers(rows, role);
+    return pendingOrApply(role, 'BULK_SUPPLIERS', { rows }, () => suppliersDb.bulkImportSuppliers(rows, role));
   });
   handleIpc('suppliers:saveSampleCsv', async () => {
     requireAuth();
@@ -341,6 +350,41 @@ function registerIpcHandlers() {
       'Supplier Name,Phone,Address,City,Note\n' +
       'Ali Traders,03001234567,Main Bazar,Sukkur,Wire and cables\n' +
       'City Electric,03219876543,Station Road,Larkana,\n';
+    fs.writeFileSync(res.filePath, sample, 'utf8');
+    return { canceled: false, filePath: res.filePath };
+  });
+
+  handleIpc('suppliers:pickLedgerFile', async () => {
+    requireAuth();
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select Supplier Ledger History Excel (.xlsx) or CSV (.csv) File',
+      filters: [{ name: 'Spreadsheets (*.xlsx, *.csv)', extensions: ['xlsx', 'csv'] }],
+      properties: ['openFile'],
+    });
+    if (res.canceled || !res.filePaths?.length) return { canceled: true };
+    return { canceled: false, ...(await extrasDb.parseSupplierLedgerFile(res.filePaths[0])) };
+  });
+  handleIpc('suppliers:bulkImportLedger', (payload) => {
+    const role = requireAuth();
+    const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+    if (!rows.length) throw new Error('No rows to import.');
+    return pendingOrApply(role, 'BULK_SUPPLIER_LEDGER', { rows },
+      () => extrasDb.bulkImportSupplierLedger(rows, role));
+  });
+  handleIpc('suppliers:saveLedgerSampleCsv', async () => {
+    requireAuth();
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save Sample Supplier Ledger History CSV',
+      defaultPath: 'supplier-ledger-history-template.csv',
+      filters: [{ name: 'CSV Files (*.csv)', extensions: ['csv'] }],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    const sample =
+      'Supplier Name,Phone,Entry Type,Amount,Method,Date,Note\n' +
+      'Ali Traders,03001234567,Goods Taken,50000,CASH,2026-12-01,Wire stock\n' +
+      'Ali Traders,03001234567,Payment Given,20000,CASH,2026-12-10,Part payment\n' +
+      'City Electric,03219876543,Purchase,35000,BANK,2026-12-05,Fans\n' +
+      'City Electric,03219876543,Payment,35000,BANK,2026-12-20,Full payment\n';
     fs.writeFileSync(res.filePath, sample, 'utf8');
     return { canceled: false, filePath: res.filePath };
   });
@@ -418,7 +462,7 @@ function registerIpcHandlers() {
   });
 
   handleIpc('activity:clear', (payload) => {
-    const role = requireAuth();
+    const role = requireOwner();
     if (!authDb.verifyOwnerPin(payload?.ownerPin)) {
       throw new Error('Wrong Owner PIN. History was not deleted.');
     }
@@ -433,8 +477,7 @@ function registerIpcHandlers() {
   // --- Stock ---
   handleIpc('stock:addEntry', (payload) => {
     const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
-    return itemsDb.addStockEntry(payload || {}, role);
+    return pendingOrApply(role, 'STOCK_ENTRY', payload, (clean) => itemsDb.addStockEntry(clean, role));
   });
 
   // --- Low Stock List ---
@@ -470,8 +513,10 @@ function registerIpcHandlers() {
 
   // --- Customers & Credit Ledger ---
   handleIpc('customers:quickList', (search) => {
-    requireAuth();
-    return billsDb.listCustomersQuick(search);
+    const role = requireAuth();
+    const rows = billsDb.listCustomersQuick(search);
+    if (role !== 'OWNER') return rows.map((c) => ({ ...c, current_balance: null }));
+    return rows;
   });
 
   handleIpc('customers:quickCreate', (payload) => {
@@ -482,8 +527,8 @@ function registerIpcHandlers() {
   handleIpc('customers:list', (filters) => {
     const role = requireAuth();
     const rows = customersDb.listCustomers(filters || {});
-    // Salesman ko shop ke total figures nahi: list mein kisi ka balance nahi,
-    // sirf ek customer ka ledger kholne par usi ka balance dikhega.
+    // Salesman must not see shop totals: no balances in the list; only one
+    // customer's own ledger shows that customer's balance.
     if (role !== 'OWNER') {
       return rows.map((c) => ({ ...c, current_balance: null, opening_balance: null }));
     }
@@ -507,8 +552,7 @@ function registerIpcHandlers() {
 
   handleIpc('customers:recordPayment', (payload) => {
     const role = requireAuth();
-    requireOwnerPinIfSalesman(role, payload?.ownerPin);
-    return customersDb.recordPayment(payload || {}, role);
+    return pendingOrApply(role, 'CUSTOMER_PAYMENT', payload, (clean) => customersDb.recordPayment(clean, role));
   });
 
   handleIpc('customers:recentPayments', (limit) => {
@@ -620,6 +664,77 @@ function registerIpcHandlers() {
     });
   });
 
+  // One-page daily report PDF for today (Owner only, works offline).
+  handleIpc('reports:printDailyReport', async () => {
+    requireOwner();
+    const today = cashDb.localToday();
+    const report = reportsDb.getReport({ fromDate: today, toDate: today });
+    const closing = cashDb.getDailyClosing(today);
+    const shop = authDb.getShopHeaderInfo();
+    const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+    const udhaarTotal = report.udhaarList.reduce((a, c) => a + Number(c.current_balance || 0), 0);
+    const dateLabel = new Date(`${today}T00:00:00`).toLocaleDateString('en-GB', {
+      weekday: 'long', day: 'numeric', month: 'short', year: 'numeric',
+    });
+    const pdf = buildDailyReportPdf({
+      shopName: shop.shopName,
+      shopAddress: shop.shopAddress,
+      shopPhone: shop.shopPhone,
+      dateLabel,
+      sections: [
+        {
+          heading: 'Sale and Profit',
+          lines: [
+            { label: `Sale today (${report.summary.total_bills} bills, after returns)`, value: rs(report.summary.total_sales), bold: true },
+            { label: 'Profit today (after returns)', value: rs(report.summary.profit), bold: true },
+            { label: 'Wholesale sale', value: rs(report.summary.wholesale_sales) },
+            { label: 'Retail sale', value: rs(report.summary.retail_sales) },
+            { label: 'Cash sale', value: rs(report.summary.cash_sales) },
+            { label: 'Udhaar sale', value: rs(report.summary.udhaar_sales) },
+            { label: 'Udhaar received back', value: rs(report.paymentsReceived.amount) },
+          ],
+        },
+        {
+          heading: 'Cash In',
+          lines: [
+            { label: 'Opening cash (morning)', value: rs(closing.openingCash) },
+            { label: 'Cash received on bills', value: `+ ${rs(closing.bills.receivedNetCash)}` },
+            { label: 'Udhaar received back (cash)', value: `+ ${rs(closing.payments.cash)}` },
+          ],
+        },
+        {
+          heading: 'Cash Out',
+          lines: [
+            { label: `Supplier payments (${closing.supplierPayments.cashCount} entries)`, value: `- ${rs(closing.supplierPayments.cash)}` },
+            { label: 'Expenses', value: `- ${rs(closing.expenses.total)}` },
+            { label: 'Returns refunded (cash)', value: `- ${rs(closing.returns.cash)}` },
+            { label: 'Owner withdrawals', value: `- ${rs(closing.withdrawals.total)}` },
+          ],
+        },
+        {
+          heading: 'Pending Udhaar',
+          lines: [
+            { label: `Total pending udhaar (${report.udhaarList.length} customers)`, value: rs(udhaarTotal), bold: true },
+            { label: 'Bank net for the day', value: rs(closing.bankNet) },
+          ],
+        },
+      ],
+      final: {
+        label: 'Cash That Should Be in Drawer',
+        note: closing.openingCashEntered ? 'Count the drawer cash at night. It should match this amount.' : 'Opening cash was not entered for today.',
+        value: rs(closing.expectedCash),
+      },
+    });
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save Daily Report (PDF)',
+      defaultPath: `daily-report-${today}.pdf`,
+      filters: [{ name: 'PDF Files (*.pdf)', extensions: ['pdf'] }],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    fs.writeFileSync(res.filePath, pdf);
+    return { canceled: false, filePath: res.filePath };
+  });
+
   // --- Settings (Owner only) ---
   handleIpc('settings:getAll', () => {
     requireOwner();
@@ -710,10 +825,116 @@ function registerIpcHandlers() {
     return { restored: true, counts, safetyBackup: safety.fileName };
   });
 
-  // --- 80mm Thermal Printing ---
+  // --- Pending Approvals ---
+  handleIpc('pending:list', (payload) => {
+    const role = requireAuth();
+    return pendingDb.listPending(payload || {}, role);
+  });
+  handleIpc('pending:summary', () => {
+    const role = requireAuth();
+    return pendingDb.pendingSummary(role);
+  });
+  handleIpc('pending:approve', (payload) => {
+    const role = requireAuth();
+    if (role === 'OWNER') {
+      if (!authDb.verifyOwnerPin(payload?.ownerPin)) {
+        throw new Error('Wrong Owner PIN. Nothing was approved.');
+      }
+      return pendingDb.approvePending(payload || {}, role);
+    }
+    // Salesman session: only a one-time code from the Owner can approve.
+    return pendingDb.approvePending(payload || {}, role);
+  });
+  handleIpc('pending:reject', (payload) => {
+    const role = requireOwner();
+    if (!authDb.verifyOwnerPin(payload?.ownerPin)) {
+      throw new Error('Wrong Owner PIN. Nothing was rejected.');
+    }
+    return pendingDb.rejectPending(payload || {}, role);
+  });
+
+  // --- One-time approval codes (Owner settings) ---
+  handleIpc('totp:status', () => {
+    requireOwner();
+    return pendingDb.totpStatus();
+  });
+  handleIpc('totp:beginSetup', (payload) => {
+    requireOwner();
+    if (!authDb.verifyOwnerPin(payload?.ownerPin)) throw new Error('Wrong Owner PIN.');
+    return pendingDb.totpBeginSetup();
+  });
+  handleIpc('totp:enable', (payload) => {
+    requireOwner();
+    return pendingDb.totpEnable(payload || {});
+  });
+  handleIpc('totp:disable', (payload) => {
+    requireOwner();
+    if (!authDb.verifyOwnerPin(payload?.ownerPin)) throw new Error('Wrong Owner PIN. Codes were not switched off.');
+    return pendingDb.totpDisable();
+  });
+
+  // --- Opening cash, expenses, withdrawals (Owner only) ---
+  handleIpc('cash:openingStatus', () => {
+    requireOwner();
+    return cashDb.openingCashStatus();
+  });
+  handleIpc('cash:getOpening', (date) => {
+    requireOwner();
+    return cashDb.getOpeningCash(date);
+  });
+  handleIpc('cash:setOpening', (payload) => {
+    const role = requireOwner();
+    return cashDb.setOpeningCash(payload || {}, role);
+  });
+  handleIpc('cash:listOut', (payload) => {
+    requireOwner();
+    return cashDb.listCashOut(payload || {});
+  });
+  handleIpc('cash:addOut', (payload) => {
+    const role = requireOwner();
+    return cashDb.addCashOut(payload || {}, role);
+  });
+  handleIpc('cash:deleteOut', (payload) => {
+    const role = requireOwner();
+    return cashDb.deleteCashOut(payload || {}, role);
+  });
+
+  // --- Customer statement PDF (Owner only) ---
+  handleIpc('customers:exportStatementPdf', async (payload) => {
+    requireOwner();
+    const statements = customersDb.getCustomerStatements(payload || {});
+    const shop = authDb.getShopHeaderInfo();
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save Customer Statement (PDF)',
+      defaultPath: statements.length === 1
+        ? `statement-${statements[0].customer.name.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`
+        : 'customer-statements.pdf',
+      filters: [{ name: 'PDF Files (*.pdf)', extensions: ['pdf'] }],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    const pdf = buildStatementPdf({
+      shopName: shop.shopName,
+      shopAddress: shop.shopAddress,
+      shopPhone: (shop.shopPhones || []).join('  |  '),
+      statements,
+    });
+    fs.writeFileSync(res.filePath, pdf);
+    return { canceled: false, filePath: res.filePath, count: statements.length };
+  });
+
+  // --- Printing (58mm / 80mm thermal, A5, A4) ---
   handleIpc('print:thermalBill', (billId) => {
     requireAuth();
-    return thermalPrint.printThermalBill(billId);
+    return thermalPrint.printBill(billId);
+  });
+  handleIpc('print:pendingReceipt', (requestId) => {
+    const role = requireAuth();
+    const req = pendingDb.getRequest(requestId);
+    if (!req) throw new Error('Pending request not found.');
+    if (role !== 'OWNER' && req.createdByRole !== 'SALESMAN') {
+      throw new Error('ACCESS_DENIED: You cannot print this receipt.');
+    }
+    return thermalPrint.printPendingReceipt(requestId);
   });
   handleIpc('print:returnSlip', (returnId) => {
     requireAuth();

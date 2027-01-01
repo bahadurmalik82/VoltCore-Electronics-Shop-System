@@ -28,6 +28,7 @@ function initDatabase(userDataDir) {
 
   createSchema(db);
   migrateExtras(db);
+  migrateV2(db);
   seedDefaultSettings(db);
   return db;
 }
@@ -276,6 +277,78 @@ function migrateExtras(database) {
   `);
 }
 
+
+function migrateV2(database) {
+  const cols = (t) => database.prepare(`PRAGMA table_info(${t})`).all().map((r) => r.name);
+  const addCol = (table, col, ddl) => {
+    if (!cols(table).includes(col)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  };
+  // Bill received method + cancellation refund record (old bills default to Cash).
+  addCol('bills', 'received_method', "received_method TEXT NOT NULL DEFAULT 'CASH'");
+  addCol('bills', 'cancel_refund_amount', 'cancel_refund_amount REAL NOT NULL DEFAULT 0');
+  addCol('bills', 'cancel_refund_method', "cancel_refund_method TEXT NOT NULL DEFAULT 'CASH'");
+  // Category snapshot so the printed bill can show it under the item name.
+  addCol('bill_items', 'category_snapshot', "category_snapshot TEXT NOT NULL DEFAULT ''");
+  database.exec(`
+    UPDATE bill_items SET category_snapshot = COALESCE(
+      (SELECT c.name FROM items i JOIN categories c ON c.id = i.category_id WHERE i.id = bill_items.item_id), '')
+    WHERE category_snapshot = '';
+
+    CREATE TABLE IF NOT EXISTS pending_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      reference TEXT NOT NULL DEFAULT '',
+      type TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      amount REAL NOT NULL DEFAULT 0,
+      cash_amount REAL NOT NULL DEFAULT 0,
+      cash_direction TEXT NOT NULL DEFAULT 'NONE' CHECK (cash_direction IN ('IN','OUT','NONE')),
+      status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+      created_by_role TEXT NOT NULL DEFAULT 'SALESMAN',
+      created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+      decided_by_role TEXT,
+      decided_at TEXT,
+      decision_reason TEXT NOT NULL DEFAULT '',
+      applied_result_json TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_pending_status ON pending_requests(status, id);
+    CREATE INDEX IF NOT EXISTS idx_pending_created ON pending_requests(created_at);
+
+    CREATE TABLE IF NOT EXISTS daily_opening_cash (
+      entry_date TEXT PRIMARY KEY,
+      amount REAL NOT NULL DEFAULT 0 CHECK (amount >= 0),
+      entered_by_role TEXT NOT NULL DEFAULT 'OWNER',
+      created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+    );
+
+    CREATE TABLE IF NOT EXISTS cash_out_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entry_type TEXT NOT NULL CHECK (entry_type IN ('EXPENSE','WITHDRAWAL')),
+      amount REAL NOT NULL CHECK (amount > 0),
+      note TEXT NOT NULL DEFAULT '',
+      entry_date TEXT NOT NULL,
+      created_by_role TEXT NOT NULL DEFAULT 'OWNER',
+      created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+      deleted_at TEXT,
+      deleted_by_role TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_cash_out_date ON cash_out_entries(entry_date);
+
+    CREATE TABLE IF NOT EXISTS approval_totp (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      secret_base32 TEXT NOT NULL DEFAULT '',
+      pending_secret_base32 TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 0,
+      last_used_step INTEGER NOT NULL DEFAULT -1,
+      failed_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+    );
+    INSERT OR IGNORE INTO approval_totp (id) VALUES (1);
+  `);
+}
+
 function seedDefaultSettings(database) {
   const defaults = [
     ['shop_name', 'Malik Yasir Electronics & Electric Store'],
@@ -284,6 +357,8 @@ function seedDefaultSettings(database) {
     ['auto_lock_minutes', '5'],
     ['default_low_stock_limit', '5'],
     ['printer_name', ''],
+    ['paper_size', '80MM'],
+    ['items_per_piece', '10'],
     ['bill_footer', 'Thank you for choosing us! Quality you can trust, prices you will love. Please visit again.'],
   ];
 
@@ -328,14 +403,35 @@ function getCurrentDbFilePath() {
  * Execute a function inside an atomic SQLite IMMEDIATE transaction.
  * Rolls back automatically if any error is thrown.
  */
+let transactionDepth = 0;
 function runTransaction(fn) {
   const database = getDb();
+  // Re-entrant: nested calls use a SAVEPOINT so a pending-approval batch can
+  // apply several existing operations atomically (all or nothing).
+  if (transactionDepth > 0) {
+    const sp = `sp_${transactionDepth}`;
+    database.exec(`SAVEPOINT ${sp};`);
+    transactionDepth += 1;
+    try {
+      const result = fn(database);
+      transactionDepth -= 1;
+      database.exec(`RELEASE ${sp};`);
+      return result;
+    } catch (err) {
+      transactionDepth -= 1;
+      try { database.exec(`ROLLBACK TO ${sp}; RELEASE ${sp};`); } catch (_) { /* ignore */ }
+      throw err;
+    }
+  }
   database.exec('BEGIN IMMEDIATE;');
+  transactionDepth = 1;
   try {
     const result = fn(database);
+    transactionDepth = 0;
     database.exec('COMMIT;');
     return result;
   } catch (err) {
+    transactionDepth = 0;
     try {
       database.exec('ROLLBACK;');
     } catch (_) {

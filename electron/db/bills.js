@@ -101,6 +101,7 @@ function createBill(payload, role) {
     throw new Error('Amount received cannot be negative.');
   }
 
+  const receivedMethod = String(payload?.receivedMethod || 'CASH').toUpperCase() === 'BANK' ? 'BANK' : 'CASH';
   const customerId = payload?.customerId ? Number(payload.customerId) : null;
   if (paymentType === 'UDHAAR' && (!Number.isInteger(customerId) || customerId <= 0)) {
     throw new Error('Please select a customer for an Credit bill.');
@@ -131,10 +132,11 @@ function createBill(payload, role) {
       const dbItem = toPlain(
         db
           .prepare(
-            `SELECT id, item_code, name, company, size, quality,
-                    purchase_rate, wholesale_rate, retail_rate, stock_quantity
-             FROM items
-             WHERE id = ? AND is_active = 1`
+            `SELECT i.id, i.item_code, i.name, i.company, i.size, i.quality,
+                    i.purchase_rate, i.wholesale_rate, i.retail_rate, i.stock_quantity,
+                    c.name AS category_name
+             FROM items i JOIN categories c ON c.id = i.category_id
+             WHERE i.id = ? AND i.is_active = 1`
           )
           .get(itemId)
       );
@@ -209,8 +211,8 @@ function createBill(payload, role) {
         `INSERT INTO bills (
           bill_number, bill_type, payment_type, customer_id,
           subtotal, discount, grand_total, amount_received, change_or_balance,
-          status, created_by_role
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`
+          status, created_by_role, received_method
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)`
       )
       .run(
         billNumber,
@@ -222,7 +224,8 @@ function createBill(payload, role) {
         grandTotal,
         amountReceived,
         changeOrBalance,
-        role
+        role,
+        receivedMethod
       );
 
     const billId = Number(billInfo.lastInsertRowid);
@@ -231,8 +234,8 @@ function createBill(payload, role) {
       `INSERT INTO bill_items (
         bill_id, item_id, item_code_snapshot, item_name_snapshot,
         company_snapshot, size_snapshot, quality_snapshot,
-        quantity, purchase_rate_snapshot, rate_applied, line_total
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        quantity, purchase_rate_snapshot, rate_applied, line_total, category_snapshot
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
 
     const deductStock = db.prepare(
@@ -255,7 +258,8 @@ function createBill(payload, role) {
         qty,
         purchaseRate ?? Number(dbItem.purchase_rate) ?? 0,
         rateApplied,
-        lineTotal
+        lineTotal,
+        dbItem.category_name || ''
       );
       deductStock.run(qty, dbItem.id);
     }
@@ -350,7 +354,7 @@ function getBillById(billId) {
         `SELECT
           id, bill_id, item_id,
           item_code_snapshot, item_name_snapshot,
-          company_snapshot, size_snapshot, quality_snapshot,
+          company_snapshot, size_snapshot, quality_snapshot, category_snapshot,
           quantity, rate_applied, line_total
          FROM bill_items
          WHERE bill_id = ?
@@ -374,7 +378,7 @@ function getBillById(billId) {
   };
 }
 
-function cancelBill({ billId, reason }, role) {
+function cancelBill({ billId, reason, refundMethod = 'CASH' }, role) {
   if (role !== 'OWNER') {
     throw new Error('ACCESS_DENIED: Only the Owner can cancel a bill.');
   }
@@ -394,14 +398,24 @@ function cancelBill({ billId, reason }, role) {
       throw new Error('This bill is already cancelled.');
     }
 
+    // Money actually kept from the customer that must go back on cancel:
+    // cash bill -> grand total (change was already returned); credit bill ->
+    // the partial amount received. Recorded so Daily Cash Closing can show
+    // the refund on the cancellation day.
+    const cancelRefundAmount = bill.payment_type === 'CASH'
+      ? round2(Number(bill.grand_total))
+      : round2(Number(bill.amount_received));
+    const cancelRefundMethod = String(refundMethod || 'CASH').toUpperCase() === 'BANK' ? 'BANK' : 'CASH';
     db.prepare(
       `UPDATE bills
        SET status = 'CANCELLED',
            cancel_reason = ?,
            cancelled_by_role = ?,
-           cancelled_at = datetime('now', 'localtime')
+           cancelled_at = datetime('now', 'localtime'),
+           cancel_refund_amount = ?,
+           cancel_refund_method = ?
        WHERE id = ?`
-    ).run(cleanReason, role, id);
+    ).run(cleanReason, role, cancelRefundAmount, cancelRefundMethod, id);
 
     // Restore stock for each billed item
     const lines = toPlainAll(

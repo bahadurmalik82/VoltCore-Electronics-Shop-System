@@ -31,9 +31,18 @@ function getReport({ fromDate, toDate } = {}) {
            COALESCE(SUM(bi.line_total),0) AS items_total
     FROM bill_items bi INNER JOIN bills b ON b.id = bi.bill_id
     WHERE b.status='ACTIVE' AND date(b.created_at) BETWEEN ? AND ?`).get(...range));
-  // Profit = actual money billed (after discount) minus purchase cost of items sold
-  const totalSales = round2(summary.total_sales);
-  const totalCost = round2(profitRow.total_cost);
+  const returnsRow = toPlain(db.prepare(`
+    SELECT COUNT(*) AS count, COALESCE(SUM(r.refund_amount),0) AS refund,
+           COALESCE(SUM(ri.quantity * bi.purchase_rate_snapshot),0) AS returned_cost
+    FROM returns r
+    LEFT JOIN return_items ri ON ri.return_id = r.id
+    LEFT JOIN bill_items bi ON bi.id = ri.bill_item_id
+    WHERE date(r.created_at) BETWEEN ? AND ?`).get(...range));
+  // Profit is NET of returns in the period: (sales - refunds) - (cost - returned cost)
+  const grossSales = round2(summary.total_sales);
+  const totalReturns = round2(returnsRow.refund);
+  const totalSales = round2(grossSales - totalReturns);
+  const totalCost = round2(round2(profitRow.total_cost) - round2(returnsRow.returned_cost));
   const profit = round2(totalSales - totalCost);
 
   const cancelled = toPlain(db.prepare(`
@@ -51,7 +60,7 @@ function getReport({ fromDate, toDate } = {}) {
     FROM bills WHERE status='ACTIVE' AND date(created_at) BETWEEN ? AND ?
     GROUP BY date(created_at) ORDER BY day ASC`).all(...range));
 
-  const bestSellers = toPlainAll(db.prepare(`
+  const bestGross = toPlainAll(db.prepare(`
     SELECT bi.item_code_snapshot AS item_code,
       bi.item_name_snapshot AS item_name,
       bi.company_snapshot AS company, bi.size_snapshot AS size, bi.quality_snapshot AS quality,
@@ -59,8 +68,25 @@ function getReport({ fromDate, toDate } = {}) {
       SUM(bi.quantity * (bi.rate_applied - bi.purchase_rate_snapshot)) AS item_profit
     FROM bill_items bi INNER JOIN bills b ON b.id = bi.bill_id
     WHERE b.status='ACTIVE' AND date(b.created_at) BETWEEN ? AND ?
-    GROUP BY bi.item_id, bi.item_code_snapshot, bi.item_name_snapshot, bi.company_snapshot, bi.size_snapshot, bi.quality_snapshot
-    ORDER BY qty_sold DESC LIMIT 20`).all(...range));
+    GROUP BY bi.item_id, bi.item_code_snapshot, bi.item_name_snapshot, bi.company_snapshot, bi.size_snapshot, bi.quality_snapshot`).all(...range));
+  const bestReturns = toPlainAll(db.prepare(`
+    SELECT bi.item_id, SUM(ri.quantity) AS qty, SUM(ri.amount) AS amount,
+           SUM(ri.quantity * (bi.rate_applied - bi.purchase_rate_snapshot)) AS item_profit
+    FROM return_items ri
+    JOIN bill_items bi ON bi.id = ri.bill_item_id
+    JOIN returns r ON r.id = ri.return_id
+    WHERE date(r.created_at) BETWEEN ? AND ?
+    GROUP BY bi.item_id`).all(...range));
+  const bestMap = new Map(bestGross.map((i) => [i.item_id, { ...i }]));
+  for (const r of bestReturns) {
+    const cur = bestMap.get(r.item_id);
+    if (!cur) continue;
+    cur.qty_sold = round2(cur.qty_sold - r.qty);
+    cur.sales_amount = round2(cur.sales_amount - r.amount);
+    cur.item_profit = round2(cur.item_profit - r.item_profit);
+  }
+  const bestSellers = [...bestMap.values()].filter((i) => i.qty_sold > 0)
+    .sort((a, b) => b.qty_sold - a.qty_sold).slice(0, 20);
 
   const bills = toPlainAll(db.prepare(`
     SELECT b.bill_number, b.bill_type, b.payment_type, b.grand_total, b.discount,
@@ -71,9 +97,11 @@ function getReport({ fromDate, toDate } = {}) {
     ORDER BY b.created_at DESC, b.id DESC LIMIT 500`).all(...range));
 
   const udhaarList = toPlainAll(db.prepare(`
-    SELECT name, phone, address, current_balance FROM customers
-    WHERE is_active=1 AND current_balance > 0
-    ORDER BY current_balance DESC`).all());
+    SELECT c.id, c.name, c.phone, c.address, c.current_balance,
+      (SELECT MAX(p.payment_date) FROM payments p WHERE p.customer_id = c.id) AS last_payment_date
+    FROM customers c
+    WHERE c.is_active=1 AND c.current_balance > 0
+    ORDER BY c.current_balance DESC`).all());
 
   const stockReport = toPlainAll(db.prepare(`
     SELECT i.item_code, i.name, i.company, i.size, i.quality, c.name AS category,
@@ -91,7 +119,7 @@ function getReport({ fromDate, toDate } = {}) {
 
   return {
     fromDate: from, toDate: to,
-    summary: { ...summary, total_sales: totalSales, total_cost: totalCost, profit },
+    summary: { ...summary, gross_sales: grossSales, total_returns: totalReturns, returns_count: returnsRow.count || 0, total_sales: totalSales, total_cost: totalCost, profit },
     cancelled, paymentsReceived, dailySales, bestSellers, bills, udhaarList,
     stockReport, stockTotals,
   };
