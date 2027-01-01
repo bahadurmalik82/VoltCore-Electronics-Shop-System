@@ -9,6 +9,7 @@ import CustomersPage from './pages/CustomersPage';
 import ReportsPage from './pages/ReportsPage';
 import BackupPage from './pages/BackupPage';
 import SettingsPage from './pages/SettingsPage';
+import MultiLaptopPage from './pages/MultiLaptopPage';
 import SalesmanDashboardPage from './pages/SalesmanDashboardPage';
 import SalesmanStockPage from './pages/SalesmanStockPage';
 import LowStockPage from './pages/LowStockPage';
@@ -420,10 +421,14 @@ export default function App() {
           <BackupPage onShowToast={showToast} onRestored={() => handleLock('Backup restored. Please log in again.')} />
         )}
 
+        {currentPage === 'multi-laptop' && role === 'OWNER' && (
+          <MultiLaptopPage onShowToast={showToast} multiState={multiState} />
+        )}
+
         {currentPage === 'settings' && role === 'OWNER' && (
           <SettingsPage
             onShowToast={showToast}
-            multiState={multiState}
+            onNavigate={handleNavigate}
             onSettingsSaved={(saved) => setShopInfo((prev) => ({ ...prev, ...saved }))}
           />
         )}
@@ -435,6 +440,7 @@ export default function App() {
           currentPage !== 'reports' &&
           currentPage !== 'backups' &&
           currentPage !== 'settings' &&
+          currentPage !== 'multi-laptop' &&
           currentPage !== 'salesman-stock' &&
           currentPage !== 'low-stock' &&
           currentPage !== 'suppliers' &&

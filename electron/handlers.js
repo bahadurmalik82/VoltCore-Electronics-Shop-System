@@ -27,6 +27,7 @@ const reliabilityDb = require('./db/reliability');
 const suppliersDb = require('./db/suppliers');
 const backupDb = require('./db/backup');
 const extrasDb = require('./db/extras');
+const { PORT, localIpAddresses } = require('./lan/config');
 
 const LOCAL_ONLY = new Set([
   'print:thermalBill', 'print:pendingReceipt', 'print:returnSlip', 'print:testPage',
@@ -952,6 +953,25 @@ define('print:testPage', (ctx) => {
   define('multi:regenerateShopCode', (ctx, payload) => {
     requireOwner(ctx);
     return usersDb.regenerateShopCode(payload || {});
+  });
+  // Connected counters (live sessions on the Main Laptop). Owner only, and
+  // callable over RPC so an Owner logged in on a Counter Laptop sees the
+  // same list as the Owner on the Main Laptop.
+  define('multi:clients', (ctx) => {
+    requireOwner(ctx);
+    return typeof deps.getClients === 'function' ? deps.getClients() : [];
+  });
+  // Main Laptop connection details for the Multi-Laptop page. Owner only;
+  // over RPC this reports the Main Laptop's own IPs and Shop Code.
+  define('multi:serverInfo', (ctx) => {
+    requireOwner(ctx);
+    const shop = authDb.getShopHeaderInfo();
+    return {
+      shopName: shop.shopName || '',
+      shopCode: usersDb.ensureShopCode(),
+      ips: localIpAddresses().map((a) => a.address),
+      port: PORT,
+    };
   });
 
   async function dispatch(ctx, method, args = []) {

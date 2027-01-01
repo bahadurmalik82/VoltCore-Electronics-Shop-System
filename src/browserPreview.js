@@ -108,7 +108,7 @@ let currentUser = null;
 
 // Multi-laptop preview state. Screenshots: ?multi=setup shows the first-time
 // setup page, ?multi=counter-disconnected shows the disconnected screen.
-// Default is a Main Laptop with users, so Settings shows the full design.
+// Default is a Main Laptop with users, so the Multi-Laptop page shows the full design.
 const previewMultiParam = typeof window !== 'undefined'
   ? new URLSearchParams(window.location.search).get('multi')
   : null;
@@ -220,6 +220,9 @@ const specific = {
       : { connected: true }),
     getAdminState: () => ok({
       mode: previewMulti.mode,
+      shopName: settings.shopName,
+      connected: previewMulti.mode === 'counter' ? previewMulti.connected !== false : null,
+      serverError: '',
       ips: [PREVIEW_MAIN_IP],
       port: PREVIEW_PORT,
       shopCode: previewShopCode,

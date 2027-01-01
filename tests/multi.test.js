@@ -80,6 +80,7 @@ async function checkAsync(name, fn) {
   const { dispatch } = createHandlers(deps);
   const server = createLanServer({ dispatch, port: 0 });
   const port = await server.start();
+  deps.getClients = () => server.clients();
   const shopCode = users.ensureShopCode();
 
   const counterA = createLanClient({ mainIp: '127.0.0.1', port, shopCode, counterName: 'Counter 2' });
@@ -155,6 +156,8 @@ async function checkAsync(name, fn) {
     await assert.rejects(() => counterA.rpc('reports:get', [{}]), /ACCESS_DENIED/);
     await assert.rejects(() => counterA.rpc('settings:getAll'), /ACCESS_DENIED/);
     await assert.rejects(() => counterA.rpc('users:list'), /ACCESS_DENIED/);
+    await assert.rejects(() => counterA.rpc('multi:clients'), /ACCESS_DENIED/);
+    await assert.rejects(() => counterA.rpc('multi:serverInfo'), /ACCESS_DENIED/);
     await assert.rejects(() => counterA.rpc('backup:createNow'), /Main Laptop/);
     await assert.rejects(() => counterA.rpc('print:thermalBill', [billA.id]), /Main Laptop/);
   });
@@ -190,6 +193,23 @@ async function checkAsync(name, fn) {
     assert.ok(report.summary);
     const userList = await ownerCounter.rpc('users:list');
     assert.ok(userList.length >= 5);
+  });
+
+  await checkAsync('owner sees connected counters with counter name and last seen', async () => {
+    const ownerCounter = createLanClient({ mainIp: '127.0.0.1', port, shopCode, counterName: 'Counter 3' });
+    await ownerCounter.login({ userId: shahid.id, pin: '4444' });
+    const clients = await ownerCounter.rpc('multi:clients');
+    const ahmedClient = clients.find((c) => c.userName === 'Ahmed');
+    assert.ok(ahmedClient, 'Ahmed session listed');
+    assert.strictEqual(ahmedClient.counterName, 'Counter 2');
+    assert.strictEqual(ahmedClient.role, 'SALESMAN');
+    assert.ok(ahmedClient.lastSeen, 'lastSeen recorded');
+    assert.strictEqual(ahmedClient.online, true);
+    const info = await ownerCounter.rpc('multi:serverInfo');
+    assert.strictEqual(info.shopCode, shopCode);
+    assert.strictEqual(info.port, 47821);
+    assert.ok(info.shopName.length > 0);
+    assert.ok(Array.isArray(info.ips));
   });
 
   await checkAsync('import file content sent from counter is parsed on main', async () => {

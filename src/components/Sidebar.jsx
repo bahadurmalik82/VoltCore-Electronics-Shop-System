@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   Truck,
   ClipboardCheck,
+  Laptop,
 } from 'lucide-react';
 
 const SALESMAN_NAV_ITEMS = [
@@ -36,6 +37,7 @@ const NAV_ITEMS = [
   { id: 'suppliers', label: 'Suppliers', icon: Truck, active: true },
   { id: 'pending', label: 'Pending Approvals', icon: ClipboardCheck, active: true, badge: true },
   { id: 'reports', label: 'Reports', icon: BarChart3, active: true, ownerOnly: true },
+  { id: 'multi-laptop', label: 'Multi-Laptop', icon: Laptop, active: true, ownerOnly: true },
   { id: 'backups', label: 'Backup & Restore', icon: HardDriveDownload, active: true, ownerOnly: true },
   { id: 'settings', label: 'Settings', icon: Settings, active: true, ownerOnly: true },
 ];

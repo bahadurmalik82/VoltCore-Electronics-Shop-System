@@ -183,14 +183,36 @@ async function invoke(channel, args) {
     if (!isCounter()) {
       shopCode = require('./db/users').ensureShopCode();
     }
+    let clients = lanServer ? lanServer.clients() : [];
+    let ips = localIpAddresses().map((a) => a.address);
+    let shopName = '';
+    if (isCounter()) {
+      // Owner on a Counter Laptop: pull Main Laptop details + live counter
+      // list from the Main Laptop (owner-only RPC, checked server-side).
+      try {
+        const info = await dataCall('multi:serverInfo');
+        shopCode = info.shopCode || '';
+        ips = info.ips || ips;
+        shopName = info.shopName || '';
+        clients = await dataCall('multi:clients');
+      } catch (_) { /* disconnected: page shows local state only */ }
+    } else {
+      try { shopName = (await dataCall('auth:getShopHeader')).shopName || ''; } catch (_) { /* fresh */ }
+    }
+    let connected = null;
+    if (isCounter()) {
+      try { await lanClient.ping(); connected = true; } catch (_) { connected = false; }
+    }
     return {
       mode: config.mode,
-      ips: localIpAddresses().map((a) => a.address),
+      ips,
       port: PORT,
       shopCode,
+      shopName,
+      connected,
       mainIp: config.mainIp || '',
       counterName: config.counterName || '',
-      clients: lanServer ? lanServer.clients() : [],
+      clients,
       serverError,
     };
   }
@@ -365,6 +387,7 @@ const KNOWN_CHANNELS = [
   'totp:status', 'totp:beginSetup', 'totp:enable', 'totp:disable',
   'cash:openingStatus', 'cash:getOpening', 'cash:setOpening', 'cash:listOut', 'cash:addOut', 'cash:deleteOut',
   'users:list', 'users:create', 'users:update', 'users:resetPin', 'multi:regenerateShopCode',
+  'multi:clients', 'multi:serverInfo',
 ];
 
 function createMainWindow() {
@@ -448,6 +471,7 @@ if (!gotLock) {
           closeDatabase,
           initDatabase,
           getCurrentDbFilePath,
+          getClients: () => (lanServer ? lanServer.clients() : []),
         });
         if (config.mode === 'main') {
           require('./db/users').ensureShopCode();
