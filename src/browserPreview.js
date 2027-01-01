@@ -104,6 +104,38 @@ let cashOutRows = [
 ];
 let totpEnabled = false;
 let role = 'OWNER';
+let currentUser = null;
+
+// Multi-laptop preview state. Screenshots: ?multi=setup shows the first-time
+// setup page, ?multi=counter-disconnected shows the disconnected screen.
+// Default is a Main Laptop with users, so Settings shows the full design.
+const previewMultiParam = typeof window !== 'undefined'
+  ? new URLSearchParams(window.location.search).get('multi')
+  : null;
+const PREVIEW_PORT = 47821;
+const PREVIEW_MAIN_IP = '192.168.1.10';
+let previewShopCode = '4821';
+let previewUsers = [
+  { id: 1, name: 'Owner', role: 'OWNER', counterLabel: 'Main', isActive: true, online: true, lastSeen: nowText() },
+  { id: 2, name: 'Salesman', role: 'SALESMAN', counterLabel: 'Counter 2', isActive: true, online: false, lastSeen: nowText() },
+  { id: 3, name: 'Ahmed', role: 'SALESMAN', counterLabel: 'Counter 3', isActive: true, online: true, lastSeen: nowText() },
+];
+let previewMulti = (() => {
+  const base = {
+    configured: true, needsSetup: false, connected: null,
+    mainIp: '', counterName: '', port: PREVIEW_PORT, shopName: settings.shopName,
+  };
+  if (previewMultiParam === 'setup') return { ...base, mode: 'single', configured: false, needsSetup: true };
+  if (previewMultiParam === 'counter-disconnected') {
+    return { ...base, mode: 'counter', connected: false, mainIp: PREVIEW_MAIN_IP, counterName: 'Counter 2' };
+  }
+  if (previewMultiParam === 'counter') {
+    return { ...base, mode: 'counter', connected: true, mainIp: PREVIEW_MAIN_IP, counterName: 'Counter 2' };
+  }
+  if (previewMultiParam === 'single') return { ...base, mode: 'single' };
+  return { ...base, mode: 'main' };
+})();
+const publicUser = (u) => ({ id: u.id, name: u.name, role: u.role, counterLabel: u.counterLabel });
 
 const pendingSummary = () => {
   const waiting = pendingRows.filter((r) => r.status === 'PENDING');
@@ -142,12 +174,100 @@ const dailyClosing = (date) => {
 
 const specific = {
   auth: {
-    getStatus: () => ok({ isSetupComplete: true }),
+    getStatus: () => ok({
+      isSetupComplete: true,
+      autoLockMinutes: settings.autoLockMinutes,
+      users: previewUsers.filter((u) => u.isActive).map(publicUser),
+      mode: previewMulti.mode,
+      shopName: settings.shopName,
+    }),
     getShopHeader: () => ok({ ...settings }),
-    login: ({ role: r } = {}) => { role = r || 'OWNER'; return ok({ valid: true, role }); },
-    logout: () => ok({ locked: true }),
+    login: ({ userId, role: r } = {}) => {
+      const found = userId != null
+        ? previewUsers.find((u) => u.id === Number(userId))
+        : previewUsers.find((u) => u.role === (r || 'OWNER'));
+      currentUser = found ? publicUser(found) : null;
+      role = currentUser?.role || r || 'OWNER';
+      return ok({ valid: true, role, user: currentUser });
+    },
+    logout: () => { currentUser = null; return ok({ locked: true }); },
     setupPins: () => ok(null),
-    getSession: () => ok({ role }),
+    getSession: () => ok({ role, user: currentUser }),
+  },
+  multi: {
+    getState: () => ok({ ...previewMulti, shopName: settings.shopName }),
+    testConnection: ({ mainIp, shopCode } = {}) => {
+      if (!String(mainIp || '').trim()) return err('Please write the Main Laptop IP address.');
+      if (String(shopCode || '').trim() !== previewShopCode) {
+        return err(`Shop Code is wrong. In preview, the Shop Code is ${previewShopCode}.`);
+      }
+      return ok({ connected: true, shopName: settings.shopName });
+    },
+    setup: ({ mode, mainIp, counterName } = {}) => {
+      previewMulti = {
+        ...previewMulti,
+        mode: mode || 'single',
+        configured: true,
+        needsSetup: false,
+        connected: mode === 'counter' ? true : null,
+        mainIp: mode === 'counter' ? String(mainIp || '').trim() : '',
+        counterName: mode === 'counter' ? String(counterName || '').trim() : '',
+      };
+      return ok({ mode: previewMulti.mode, restartRequired: true, shopName: settings.shopName });
+    },
+    connection: () => ok(previewMulti.mode === 'counter' && previewMulti.connected === false
+      ? { connected: false, error: 'Cannot connect to Main Laptop.' }
+      : { connected: true }),
+    getAdminState: () => ok({
+      mode: previewMulti.mode,
+      ips: [PREVIEW_MAIN_IP],
+      port: PREVIEW_PORT,
+      shopCode: previewShopCode,
+      mainIp: previewMulti.mainIp || PREVIEW_MAIN_IP,
+      counterName: previewMulti.counterName || '',
+      clients: previewUsers.map((u) => ({
+        userName: u.name, role: u.role, counterName: u.counterLabel,
+        lastSeen: u.lastSeen, online: !!u.online && u.isActive,
+      })),
+    }),
+    regenerateShopCode: ({ ownerPin } = {}) => {
+      if (String(ownerPin || '').length < 4) return err('Please enter the Owner PIN.');
+      let next = previewShopCode;
+      while (next === previewShopCode) next = String(Math.floor(1000 + Math.random() * 9000));
+      previewShopCode = next;
+      return ok({ shopCode: previewShopCode });
+    },
+  },
+  users: {
+    list: () => ok(previewUsers.map((u) => ({ ...u }))),
+    create: ({ name, role: r, pin, counterLabel } = {}) => {
+      if (!String(name || '').trim()) return err('Please write the user name.');
+      if (String(pin || '').length < 4) return err('PIN must be 4 to 6 digits.');
+      const created = {
+        id: Math.max(0, ...previewUsers.map((u) => u.id)) + 1,
+        name: String(name).trim(),
+        role: r === 'OWNER' ? 'OWNER' : 'SALESMAN',
+        counterLabel: String(counterLabel || '').trim(),
+        isActive: true, online: false, lastSeen: null,
+      };
+      previewUsers = [...previewUsers, created];
+      return ok({ ...created });
+    },
+    update: ({ id, name, role: r, counterLabel, isActive } = {}) => {
+      const found = previewUsers.find((u) => u.id === Number(id));
+      if (!found) return err('User not found.');
+      if (name !== undefined) found.name = String(name).trim();
+      if (r !== undefined) found.role = r === 'OWNER' ? 'OWNER' : 'SALESMAN';
+      if (counterLabel !== undefined) found.counterLabel = String(counterLabel || '').trim();
+      if (isActive !== undefined) found.isActive = !!isActive;
+      return ok({ ...found });
+    },
+    resetPin: ({ id, pin, ownerPin } = {}) => {
+      if (!previewUsers.some((u) => u.id === Number(id))) return err('User not found.');
+      if (String(pin || '').length < 4) return err('PIN must be 4 to 6 digits.');
+      if (String(ownerPin || '').length < 4) return err('Please enter the Owner PIN.');
+      return ok({ reset: true });
+    },
   },
   dashboard: {
     getSummary: () => ok({

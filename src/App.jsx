@@ -16,13 +16,20 @@ import SuppliersPage from './pages/SuppliersPage';
 import ComingSoonPage from './pages/ComingSoonPage';
 import PendingApprovalsPage from './pages/PendingApprovalsPage';
 import OpeningCashReminder from './components/OpeningCashReminder';
+import MultiSetupPage from './pages/MultiSetupPage';
 import Sidebar from './components/Sidebar';
 import Toast from './components/Toast';
+import { WifiOff, RefreshCw } from 'lucide-react';
 
 export default function App() {
-  const [bootState, setBootState] = useState('loading'); // 'loading' | 'setup' | 'locked' | 'unlocked' | 'error'
+  const [bootState, setBootState] = useState('loading'); // 'loading' | 'multi-setup' | 'disconnected' | 'setup' | 'locked' | 'unlocked' | 'error'
   const [bootError, setBootError] = useState('');
   const [role, setRole] = useState(null);
+  const [user, setUser] = useState(null);
+  const [authUsers, setAuthUsers] = useState([]);
+  const [multiState, setMultiState] = useState(null);
+  const [counterDisconnected, setCounterDisconnected] = useState(false);
+  const [checkingConnection, setCheckingConnection] = useState(false);
   const [shopInfo, setShopInfo] = useState({
     shopName: 'Shop Name',
     shopAddress: 'Address',
@@ -43,6 +50,29 @@ export default function App() {
   }, []);
 
   const loadBootstrap = useCallback(async () => {
+    // Multi-laptop state first. If the backend has no multi support yet
+    // (or the call fails), this laptop simply works as Single.
+    let multi = { mode: 'single', configured: true, needsSetup: false, connected: null };
+    try {
+      if (window.api?.multi?.getState) {
+        const multiRes = await window.api.multi.getState();
+        if (multiRes?.ok && multiRes.data) multi = { ...multi, ...multiRes.data };
+      }
+    } catch (_) {
+      // Fall through as single laptop.
+    }
+    setMultiState(multi);
+    setCounterDisconnected(false);
+
+    if (multi.needsSetup) {
+      setBootState('multi-setup');
+      return;
+    }
+    if (multi.mode === 'counter' && multi.connected === false) {
+      setBootState('disconnected');
+      return;
+    }
+
     try {
       const [statusRes, headerRes] = await Promise.all([
         window.api.auth.getStatus(),
@@ -58,6 +88,14 @@ export default function App() {
       if (headerRes.ok && headerRes.data) {
         setShopInfo(headerRes.data);
       }
+      setAuthUsers(Array.isArray(statusRes.data?.users) ? statusRes.data.users.filter((u) => u.isActive !== false) : []);
+      if (statusRes.data?.mode || statusRes.data?.shopName) {
+        setMultiState((prev) => ({
+          ...(prev || multi),
+          mode: statusRes.data.mode || prev?.mode || multi.mode,
+          shopName: statusRes.data.shopName || prev?.shopName,
+        }));
+      }
 
       if (!statusRes.data?.isSetupComplete) {
         setBootState('setup');
@@ -67,6 +105,32 @@ export default function App() {
     } catch (err) {
       setBootError(err?.message || 'Unexpected startup error.');
       setBootState('error');
+    }
+  }, []);
+
+  // Refresh the lock-screen user list (users may have been added in Settings).
+  const refreshAuthUsers = useCallback(async () => {
+    try {
+      const res = await window.api.auth.getStatus();
+      if (res?.ok && Array.isArray(res.data?.users)) setAuthUsers(res.data.users.filter((u) => u.isActive !== false));
+    } catch (_) {
+      // Keep the previous list; LockScreenPage also fetches on its own.
+    }
+  }, []);
+
+  const checkCounterConnection = useCallback(async () => {
+    if (!window.api?.multi?.connection) return true;
+    setCheckingConnection(true);
+    try {
+      const res = await window.api.multi.connection();
+      const connected = !!(res?.ok && res.data?.connected);
+      setCounterDisconnected(!connected);
+      return connected;
+    } catch (_) {
+      setCounterDisconnected(true);
+      return false;
+    } finally {
+      setCheckingConnection(false);
     }
   }, []);
 
@@ -85,11 +149,14 @@ export default function App() {
       // Even if logout IPC fails, lock UI safely
     }
     setRole(null);
+    setUser(null);
+    setCounterDisconnected(false);
     setAutoLockedReason(reason);
     setCurrentPage('dashboard');
     setItemsInitialTab('items');
+    await refreshAuthUsers();
     setBootState('locked');
-  }, []);
+  }, [refreshAuthUsers]);
 
   // Auto-lock after configured minutes of inactivity (default 5 minutes)
   useEffect(() => {
@@ -114,8 +181,18 @@ export default function App() {
     };
   }, [bootState, shopInfo.autoLockMinutes, handleLock]);
 
-  const handleSetupComplete = () => {
+  // Counter laptop: watch the Main Laptop connection while unlocked.
+  // The page stays open underneath; only a banner shows when it drops.
+  useEffect(() => {
+    if (bootState !== 'unlocked' || multiState?.mode !== 'counter') return undefined;
+    checkCounterConnection();
+    const t = setInterval(checkCounterConnection, 10000);
+    return () => clearInterval(t);
+  }, [bootState, multiState?.mode, checkCounterConnection]);
+
+  const handleSetupComplete = async () => {
     setAutoLockedReason('');
+    await refreshAuthUsers();
     setBootState('locked');
     showToast({
       type: 'success',
@@ -123,12 +200,20 @@ export default function App() {
     });
   };
 
-  const handleUnlock = (unlockedRole) => {
+  const handleUnlock = (unlockedRole, unlockedUser) => {
     setRole(unlockedRole);
+    setUser(unlockedUser || null);
     setAutoLockedReason('');
     setCurrentPage('dashboard');
     setItemsInitialTab('items');
     setBootState('unlocked');
+  };
+
+  const handleMultiSetupDone = () => {
+    // Backend relaunches the app after setup; until it does, bootstrap again.
+    setShowLanding(true);
+    setBootState('loading');
+    loadBootstrap();
   };
 
   const handleNavigate = (pageId) => {
@@ -175,6 +260,62 @@ export default function App() {
     );
   }
 
+  if (bootState === 'multi-setup') {
+    return (
+      <>
+        <MultiSetupPage
+          onDone={handleMultiSetupDone}
+          initialMode={multiState?.configured ? multiState.mode : undefined}
+          initialMainIp={multiState?.mainIp || ''}
+          initialCounterName={multiState?.counterName || ''}
+          onCancel={
+            !multiState?.needsSetup && multiState?.mode === 'counter' && multiState?.connected === false
+              ? () => setBootState('disconnected')
+              : undefined
+          }
+        />
+        <Toast toast={toast} onClose={() => setToast(null)} />
+      </>
+    );
+  }
+
+  if (bootState === 'disconnected') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f4f6f9] p-6">
+        <div className="max-w-md w-full bg-white rounded-3xl shadow-sm border border-slate-200 p-8 text-center">
+          <WifiOff className="w-14 h-14 text-red-500 mx-auto mb-4" />
+          <h1 className="text-[22px] font-bold text-slate-900 mb-2">Cannot Connect to Main Laptop</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Check WiFi and that the Main Laptop is on.
+            {multiState?.shopName ? <> Shop: <b>{multiState.shopName}</b>.</> : null}
+          </p>
+          {(multiState?.mainIp || multiState?.counterName) && (
+            <p className="mt-3 text-sm text-slate-500">
+              {multiState.counterName ? <>This laptop: <b>{multiState.counterName}</b>. </> : null}
+              {multiState.mainIp ? <>Main Laptop IP: <span className="font-mono font-bold text-slate-700">{multiState.mainIp}</span></> : null}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => { setBootState('loading'); loadBootstrap(); }}
+            className="mt-6 w-full py-3.5 rounded-2xl bg-[#0b2a4a] hover:bg-[#123a63] text-white font-bold text-[15px] flex items-center justify-center gap-2"
+          >
+            <RefreshCw className="w-5 h-5" />
+            Retry
+          </button>
+          <button
+            type="button"
+            onClick={() => setBootState('multi-setup')}
+            className="mt-3 w-full py-3 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm"
+          >
+            Change Setup
+          </button>
+        </div>
+        <Toast toast={toast} onClose={() => setToast(null)} />
+      </div>
+    );
+  }
+
   if (bootState === 'setup') {
     return (
       <>
@@ -198,6 +339,7 @@ export default function App() {
         <LockScreenPage
           shopName={shopInfo.shopName}
           autoLockedReason={autoLockedReason}
+          users={authUsers}
           onUnlock={handleUnlock}
         />
         <Toast toast={toast} onClose={() => setToast(null)} />
@@ -211,9 +353,29 @@ export default function App() {
         currentPage={currentPage}
         onNavigate={handleNavigate}
         role={role}
+        user={user}
+        multiState={multiState}
         shopName={shopInfo.shopName}
         onLock={() => { setShowLanding(true); handleLock(''); }}
       />
+
+      {counterDisconnected && multiState?.mode === 'counter' && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[min(640px,94vw)] bg-white border-2 border-red-300 rounded-2xl shadow-2xl px-5 py-4 flex items-center gap-4">
+          <WifiOff className="w-8 h-8 text-red-500 shrink-0" />
+          <p className="flex-1 text-sm font-semibold text-slate-800 leading-snug">
+            Cannot connect to Main Laptop. Check WiFi and that Main Laptop is on.
+          </p>
+          <button
+            type="button"
+            onClick={checkCounterConnection}
+            disabled={checkingConnection}
+            className="shrink-0 px-5 py-2.5 rounded-xl bg-[#0b2a4a] hover:bg-[#123a63] disabled:opacity-50 text-white font-bold text-sm flex items-center gap-2"
+          >
+            <RefreshCw className={`w-4 h-4 ${checkingConnection ? 'animate-spin' : ''}`} />
+            {checkingConnection ? 'Checking...' : 'Retry'}
+          </button>
+        </div>
+      )}
 
       <main key={currentPage} className="page-enter flex-1 overflow-y-auto m-3 ml-3 rounded-[26px] bg-slate-100 shadow-inner">
         {currentPage === 'dashboard' && role === 'SALESMAN' && (
@@ -261,6 +423,7 @@ export default function App() {
         {currentPage === 'settings' && role === 'OWNER' && (
           <SettingsPage
             onShowToast={showToast}
+            multiState={multiState}
             onSettingsSaved={(saved) => setShopInfo((prev) => ({ ...prev, ...saved }))}
           />
         )}

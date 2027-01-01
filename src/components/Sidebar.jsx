@@ -40,8 +40,14 @@ const NAV_ITEMS = [
   { id: 'settings', label: 'Settings', icon: Settings, active: true, ownerOnly: true },
 ];
 
-export default function Sidebar({ currentPage, onNavigate, role, shopName, onLock }) {
-  const isOwner = role === 'OWNER';
+export default function Sidebar({ currentPage, onNavigate, role, user, multiState, shopName, onLock }) {
+  const isOwner = String(user?.role || role || '').toUpperCase().includes('OWNER');
+  const modeLabel =
+    multiState?.mode === 'main'
+      ? 'Main Laptop'
+      : multiState?.mode === 'counter'
+        ? `Counter: ${multiState.counterName || user?.counterLabel || ''}`.trim()
+        : '';
   const [pendingCount, setPendingCount] = useState(0);
 
   useEffect(() => {
@@ -117,7 +123,13 @@ export default function Sidebar({ currentPage, onNavigate, role, shopName, onLoc
           )}
           <div className="min-w-0">
             <div className="text-[11px] uppercase tracking-wider opacity-80">Logged in as</div>
-            <div className="text-sm font-bold">{isOwner ? 'OWNER' : 'SALESMAN'}</div>
+            <div className="text-sm font-bold truncate" title={user?.name || ''}>
+              {user?.name || (isOwner ? 'OWNER' : 'SALESMAN')}
+            </div>
+            <div className="text-[11px] opacity-80 truncate">
+              {isOwner ? 'Owner' : 'Salesman'}
+              {modeLabel ? ` · ${modeLabel}` : ''}
+            </div>
           </div>
         </div>
 
